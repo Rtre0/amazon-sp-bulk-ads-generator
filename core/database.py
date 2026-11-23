@@ -406,6 +406,53 @@ def get_parent_asin_map(shop_id: str) -> Dict[str, str]:
     return out
 
 
+def get_child_asin_map(shop_id: str) -> Dict[str, str]:
+    """返回 ``{子ASIN: 父SKU}``（v2.14.2）。
+
+    用途：赛狐**订单**里的明细行给的是**子 ASIN**（``orderItemVoList[].asin``），
+    而工作台是按父 SKU 铺的。用 ``get_parent_asin_map``（父 ASIN 维度）去查
+    会一条都命中不了 —— 这是「订单明明有，出单量却是 0」的直接原因。
+
+    同一个子 ASIN 理论上只属于一个父体；历史脏数据里若出现多个，
+    取出现次数最多的那个。
+    """
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT asin, parent_sku, COUNT(*) AS n FROM products "
+        "WHERE shop_id=? AND asin<>'' AND parent_sku<>'' "
+        "GROUP BY asin, parent_sku ORDER BY n DESC",
+        (shop_id,),
+    ).fetchall()
+    out: Dict[str, str] = {}
+    for r in rows:
+        asin = str(r["asin"] or "").strip().upper()
+        sku = str(r["parent_sku"] or "").strip()
+        if asin and sku:
+            out.setdefault(asin, sku)
+    return out
+
+
+def get_msku_sku_map(shop_id: str) -> Dict[str, str]:
+    """返回 ``{MSKU/SKU: 父SKU}``（v2.14.2）。
+
+    用途：订单明细里的 ``sellerSku`` 是最稳的归属依据 —— 商品重新上架、
+    父 ASIN 换了、子 ASIN 下架，只要 SKU 命名没变就能归到同一个父体。
+    """
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT msku, sku, parent_sku FROM products "
+        "WHERE shop_id=? AND parent_sku<>''", (shop_id,)
+    ).fetchall()
+    out: Dict[str, str] = {}
+    for r in rows:
+        parent = str(r["parent_sku"] or "").strip()
+        for key in (r["msku"], r["sku"]):
+            k = str(key or "").strip().upper()
+            if k and parent:
+                out.setdefault(k, parent)
+    return out
+
+
 def count_products(shop_id: str) -> int:
     conn = get_conn()
     row = conn.execute(
