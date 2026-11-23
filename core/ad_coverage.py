@@ -98,6 +98,18 @@ def _campaign_id(campaign: Dict[str, Any]) -> str:
     return ""
 
 
+def _internal_id(campaign: Dict[str, Any]) -> str:
+    """赛狐内部活动 ID（``id`` 字段，14 位）。
+
+    和亚马逊的 ``campaignId``（15 位）不是一回事：暂停 / 开启 / 移动广告组合
+    这些**写操作**用的都是这个内部 ID（实测 ``spCampaign/updateState`` 传的是它）。
+    """
+    val = campaign.get("id")
+    if val not in (None, ""):
+        return str(val)
+    return ""
+
+
 def _campaign_name(campaign: Dict[str, Any]) -> str:
     for key in ("campaignName", "campaign_name", "name"):
         val = campaign.get(key)
@@ -152,6 +164,7 @@ def build_coverage(
     result: Dict[str, Dict[str, Any]] = {
         str(pk): {"enabled": False, "state": "none",
                   "campaigns": [], "paused_campaigns": [],
+                  "enabled_campaign_ids": [],
                   "auto_count": 0, "manual_count": 0, "other_count": 0}
         for pk in parents.keys()
     }
@@ -210,6 +223,9 @@ def build_coverage(
         entry["auto_count"] = auto
         entry["manual_count"] = manual
         entry["other_count"] = len(cids) - auto - manual
+        # 已开启活动的**亚马逊 campaignId**（移动广告组合用它；
+        # 暂停接口 spCampaign/updateState 用的是内部 id，别混）
+        entry["enabled_campaign_ids"] = sorted(cids)
 
         if entry["enabled"]:
             entry["state"] = _ENABLED
