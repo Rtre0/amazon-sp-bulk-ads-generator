@@ -381,6 +381,31 @@ def get_parent_sku_map(shop_id: str) -> Dict[str, List[str]]:
     return out
 
 
+def get_parent_asin_map(shop_id: str) -> Dict[str, str]:
+    """返回 ``{父ASIN: 父SKU}``（v2.14）。
+
+    用途：赛狐「产品分析」报表是**父 ASIN 维度**的，而工作台表格是按
+    **父 SKU** 铺的，两者必须靠这张映射表对齐。
+
+    同一个父 ASIN 在库里可能对应多个 parent_sku（历史脏数据），
+    取出现次数最多的那个，保证映射稳定。
+    """
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT parent_asin, parent_sku, COUNT(*) AS n FROM products "
+        "WHERE shop_id=? AND parent_asin<>'' AND parent_sku<>'' "
+        "GROUP BY parent_asin, parent_sku ORDER BY n DESC",
+        (shop_id,),
+    ).fetchall()
+    out: Dict[str, str] = {}
+    for r in rows:
+        asin = str(r["parent_asin"] or "").strip().upper()
+        sku = str(r["parent_sku"] or "").strip()
+        if asin and sku:
+            out.setdefault(asin, sku)   # 已按出现次数降序，首个即最优
+    return out
+
+
 def count_products(shop_id: str) -> int:
     conn = get_conn()
     row = conn.execute(
