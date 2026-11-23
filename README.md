@@ -6,7 +6,7 @@
   <img alt="version" src="https://img.shields.io/badge/version-v2.14.0-2f81f7">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python\&logoColor=white">
   <img alt="vue" src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs\&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-324%20assertions-success">
+  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-395%20assertions-success">
 </p>
 
 > **当前版本 v2.14.0 · 2026-11-23**
@@ -63,6 +63,7 @@
 | 店铺日报 | 每家店每天四个数：广告点击、会话、非广告流量占比、单次会话广告成本；整月横向铺开，换账号也能查 |
 | **广告开启状态** | 商品表里直接标出每个父体「已开启 / 已暂停 / 未开启」，一键筛出还没开广告的商品 |
 | **出单量 / 广告花费对照** | 每个父体显示区间内卖了多少件、广告一共花了多少；「只看 0 单 + 花费降序」直接列出该关的广告，零出单还在烧钱的会标 🔥 |
+| **移动到广告组合** | 勾选父体后一键把它们「已开启」的广告活动归到一个组合里集中处理；暂停 / 归档的活动不会被移动 |
 | 商品图正常显示 | 商品缩略图由后端代理并缓存，不再是一片白块 |
 | 活动名自动清洗 | 来源活动名只留「SKU + 产品名」，自动去掉日期、时间、复制后缀等噪音 |
 | 数据与账号安全 | 数据库和 Cookie 可一键搬到项目外，仓库里不留任何真实店铺信息 |

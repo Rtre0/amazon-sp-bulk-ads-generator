@@ -109,9 +109,27 @@ for pk in PARENTS:
     entry = cov[pk]
     check(f"{pk} 结构完整",
           set(entry) == {"enabled", "state", "campaigns", "paused_campaigns",
+                         "enabled_campaign_ids",
                          "auto_count", "manual_count", "other_count"},
           str(sorted(entry)))
     check(f"{pk} 活动名最多 3 个", len(entry["campaigns"]) <= 3)
+
+print("\n[8.1] 已开启活动 ID（v2.14 移动广告组合用）")
+# 只有 state=enabled 的活动进 enabled_campaign_ids，暂停的不进
+cov_ids = build_coverage(
+    {"hua001": []},
+    [
+        {"campaignId": "111", "campaignName": "hua001_自动_1", "state": "enabled"},
+        {"campaignId": "222", "campaignName": "hua001_自动_2", "state": "enabled"},
+        {"campaignId": "333", "campaignName": "hua001_自动_3", "state": "paused"},
+    ],
+    [],
+)
+ids = cov_ids["hua001"]["enabled_campaign_ids"]
+check("只收已开启活动", ids == ["111", "222"], str(ids))
+check("暂停活动不进 ID 列表", "333" not in ids, str(ids))
+check("已开启但无广告商品行时为空", cov3["hua22"]["enabled_campaign_ids"] == [],
+      str(cov3["hua22"]["enabled_campaign_ids"]))
 
 print("\n[9] 活动类型判定（v2.11）")
 check("targetingType=auto", campaign_type({"targetingType": "auto"}) == "auto")
