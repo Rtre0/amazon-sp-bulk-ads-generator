@@ -63,7 +63,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.13.1"
+__version__ = "2.14.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -970,6 +970,81 @@ def get_ad_coverage(shop_id: str, refresh: int = 0, days: int = 60):
     payload = {"ok": True, "generated_at": datetime.datetime.now().isoformat(timespec="seconds"), **data}
     with _AD_COVERAGE_LOCK:
         _AD_COVERAGE_CACHE[shop_id] = {"ts": now, "data": payload}
+    return {**payload, "cached": False}
+
+
+# ===========================================================================
+# 父 SKU 出单量 / 历史广告花费（v2.14）
+# ===========================================================================
+# 用户要判断「哪些品烧了钱却没出单」，需要两列数字：
+#   1. 这个父体最近 N 天卖了多少件
+#   2. 它的广告一共花了多少钱
+# 数据来自赛狐「产品分析」的父 ASIN 维度报表，取数逻辑在 core/product_sales.py。
+# 一次查询单店 90 天约 5 秒，所以必须缓存 —— 切店铺 / 改排序不能反复打接口。
+_SALES_CACHE: Dict[str, Dict[str, Any]] = {}
+_SALES_TTL = 900            # 15 分钟（比广告状态久一点，销量变化没那么快）
+_SALES_LOCK = threading.Lock()
+
+
+@app.get("/api/shops/{shop_id}/sales-metrics")
+def get_sales_metrics(shop_id: str, days: int = 90, refresh: int = 0):
+    """返回该店铺每个父 SKU 的出单量与历史广告花费。
+
+    - ``days``：回看天数（1~365，默认 90）
+    - ``refresh=1`` 强制重新拉取赛狐数据
+    - 缓存 15 分钟，key 带上天数（不同区间互不覆盖）
+    - 拉取失败时返回 ``ok=false``，前端显示「—」而不是误判成「0 单」
+    """
+    from core import product_sales as ps   # 延迟导入，保持启动依赖清爽
+
+    days = max(1, min(int(days), 365))
+    cache_key = f"{shop_id}:{days}"
+    now = time.time()
+    with _SALES_LOCK:
+        cached = _SALES_CACHE.get(cache_key)
+    if cached and not refresh and now - cached["ts"] < _SALES_TTL:
+        return {**cached["data"], "cached": True}
+
+    mapping = db.get_parent_asin_map(shop_id)
+    if not mapping:
+        return {
+            "ok": False,
+            "error": "本地库暂无该店铺的父 ASIN 映射，请先同步商品",
+            "shop_id": shop_id,
+            "metrics": {},
+            "summary": None,
+        }
+    if not sf.has_valid_cookies():
+        return {
+            "ok": False,
+            "error": "赛狐 Cookie 未配置或已过期，无法读取出单 / 花费数据",
+            "shop_id": shop_id,
+            "metrics": {},
+            "summary": None,
+        }
+
+    try:
+        shop = db.get_shop(shop_id) or {}
+        acc_id = shop.get("account_id") or ""
+        ctx = sf.use_account(acc_id) if acc_id else contextlib.nullcontext()
+        with ctx:
+            data = ps.fetch_shop_metrics(shop_id, days=days, asin_to_parent=mapping)
+    except Exception as exc:  # noqa: BLE001 - 失败要降级成「—」
+        return {
+            "ok": False,
+            "error": f"读取赛狐出单 / 花费数据失败：{exc}",
+            "shop_id": shop_id,
+            "metrics": {},
+            "summary": None,
+        }
+
+    payload = {
+        "ok": True,
+        "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        **data,
+    }
+    with _SALES_LOCK:
+        _SALES_CACHE[cache_key] = {"ts": now, "data": payload}
     return {**payload, "cached": False}
 
 

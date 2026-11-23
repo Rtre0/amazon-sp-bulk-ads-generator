@@ -428,6 +428,22 @@
               <span v-else-if="adCoverageError" class="ml-2 text-rose-500" :title="adCoverageError">
                 · 广告状态读取失败
               </span>
+              <span v-if="salesLocalSummary" class="ml-2 pl-2 border-l border-slate-200">
+                出单：<strong class="text-rose-600">零单 {{ salesLocalSummary.zero_qty }}</strong>
+                / {{ salesLocalSummary.total }}
+                <template v-if="salesLocalSummary.burn_no_sale">
+                  · <strong class="text-rose-600">烧钱无单 {{ salesLocalSummary.burn_no_sale }}</strong>
+                  <span class="text-slate-400">（共 ¥{{ fmt(salesLocalSummary.wasted_cost) }}）</span>
+                </template>
+              </span>
+              <span v-else-if="salesNoData" class="ml-2 pl-2 border-l border-slate-200 text-amber-600"
+                    title="赛狐这个店铺没有返回任何数据。常见原因：该店铺不在当前登录的赛狐账号下（多账号场景需要切到对应账号），或该店铺还没做 SP-API 业务报告授权">
+                · 出单数据：该店铺在赛狐当前账号下读不到（不是 0 单）
+              </span>
+              <span v-else-if="salesLoading" class="ml-2 text-slate-400">· 出单数据读取中…</span>
+              <span v-else-if="salesError" class="ml-2 text-rose-500" :title="salesError">
+                · 出单数据读取失败
+              </span>
             </div>
           </div>
 
@@ -460,7 +476,7 @@
         <!-- 商品表 -->
         <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs min-w-[980px]">
+            <table class="w-full text-left text-xs min-w-[1180px]">
               <thead class="bg-slate-100 text-slate-600 uppercase border-b border-slate-200">
                 <tr>
                   <th class="p-3 w-12 text-center">
@@ -497,6 +513,36 @@
                   <th class="p-3 text-center cursor-pointer select-none whitespace-nowrap hover:text-blue-600"
                       @click="toggleSort('child_count')" title="点击按子体数排序">
                     子体数 <span class="ml-1 text-[10px]" :class="sortArrowClass('child_count')">{{ sortIcon('child_count') }}</span>
+                  </th>
+                  <th class="p-3 text-center whitespace-nowrap cursor-pointer select-none hover:text-blue-600"
+                      @click="toggleSort('sales_qty')"
+                      :title="'点击按出单量排序。' + (salesRange ? ('当前区间：' + salesRange.start + ' ~ ' + salesRange.end) : '载入本地商品库后自动读取')">
+                    出单数量 <span class="ml-1 text-[10px]" :class="sortArrowClass('sales_qty')">{{ sortIcon('sales_qty') }}</span>
+                    <button @click.stop="refreshSalesMetrics" :disabled="salesLoading"
+                            class="ml-1 align-middle text-[10px] text-blue-600 hover:text-blue-800 disabled:opacity-40"
+                            :title="salesLoading ? '正在读取赛狐出单数据…' : '重新读取赛狐出单数据'">↻</button>
+                    <div class="mt-1 flex justify-center" @click.stop>
+                      <select v-model="salesFilter"
+                              class="text-[10px] font-normal border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-600 focus:outline-none">
+                        <option value="">全部</option>
+                        <option value="zero">只看 0 单</option>
+                        <option value="sold">只看有单</option>
+                      </select>
+                    </div>
+                  </th>
+                  <th class="p-3 text-right whitespace-nowrap cursor-pointer select-none hover:text-blue-600"
+                      @click="toggleSort('ad_cost_hist')"
+                      title="点击按历史广告花费排序（默认从高到低）。花费为区间内 SP+SB+SD 合计">
+                    历史广告花费 <span class="ml-1 text-[10px]" :class="sortArrowClass('ad_cost_hist')">{{ sortIcon('ad_cost_hist') }}</span>
+                    <div class="mt-1 flex justify-end" @click.stop>
+                      <select v-model.number="salesDays" @change="refreshSalesMetrics"
+                              class="text-[10px] font-normal border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-600 focus:outline-none">
+                        <option :value="30">近 30 天</option>
+                        <option :value="90">近 90 天</option>
+                        <option :value="180">近 180 天</option>
+                        <option :value="365">近 365 天</option>
+                      </select>
+                    </div>
                   </th>
                   <th class="p-3 text-right cursor-pointer select-none whitespace-nowrap hover:text-blue-600"
                       @click="toggleSort('avg_price')" title="点击按客单均价排序">
@@ -577,6 +623,32 @@
                     </div>
                   </td>
                   <td class="p-3 text-center font-medium text-slate-600">{{ item.child_count }}</td>
+                  <td class="p-3 text-center">
+                    <span v-if="salesOf(item) === null"
+                          class="text-[11px] text-slate-400"
+                          :title="salesError || (salesNoData ? '该店铺在赛狐当前账号下读不到数据（不是 0 单）' : (dataSource === 'db' ? '出单数据尚未读取，点表头 ↻ 重试' : 'Excel 导入的数据没有店铺 ID，无法读取出单量'))">—</span>
+                    <span v-else-if="Number(salesOf(item).qty) > 0"
+                          class="font-bold text-emerald-600"
+                          :title="`区间内销量 ${salesOf(item).qty} 件 · 订单 ${salesOf(item).orders} 单`">
+                      {{ salesOf(item).qty }}
+                    </span>
+                    <span v-else
+                          class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200"
+                          title="区间内一件都没卖出去">0</span>
+                  </td>
+                  <td class="p-3 text-right whitespace-nowrap">
+                    <span v-if="salesOf(item) === null"
+                          class="text-[11px] text-slate-400"
+                          :title="salesError || (salesNoData ? '该店铺在赛狐当前账号下读不到数据（不是 0 花费）' : (dataSource === 'db' ? '花费数据尚未读取，点表头 ↻ 重试' : 'Excel 导入的数据没有店铺 ID，无法读取花费'))">—</span>
+                    <template v-else>
+                      <span :class="burnNoSale(item) ? 'text-rose-600 font-bold' : 'text-slate-600 font-medium'"
+                            :title="`区间内广告花费 ¥${fmt(salesOf(item).ad_cost)} · 点击 ${salesOf(item).ad_clicks} 次 · 广告销售额 ¥${fmt(salesOf(item).ad_sales)}`">
+                        ¥{{ fmt(salesOf(item).ad_cost) }}
+                      </span>
+                      <span v-if="burnNoSale(item)" class="ml-1 cursor-help"
+                            title="零出单却在烧钱 —— 建议优先关掉这个父体的广告">🔥</span>
+                    </template>
+                  </td>
                   <td class="p-3 text-right font-medium text-slate-700">¥{{ fmt(item.avg_price) }}</td>
                   <td class="p-3 text-center">
                     <span :class="item.median_ratio >= 1.0 ? 'text-rose-600 font-bold' : 'text-slate-400'">{{ item.median_ratio }}x</span>
@@ -1799,6 +1871,121 @@
         const adCoverageMeta = ref({});
         const adOnlyUnoffered = ref(false);   // 只看未开启（含已暂停 / 未知）
 
+        /* ============ 出单量 / 历史广告花费（v2.14） ============ */
+        // salesMetrics: {店铺名: {父SKU: {qty, orders, ad_cost, ad_clicks, ad_sales, sessions}}}
+        const salesMetrics = ref({});
+        // salesMeta: {店铺名: {loading, loaded, error, summary, range}}
+        const salesMeta = ref({});
+        const salesDays = ref(90);            // 回看天数（30 / 90 / 180 / 365）
+        const salesFilter = ref('');          // '' 全部 / 'zero' 只看 0 单 / 'sold' 只看有单
+
+        const salesOf = (item) => {
+          if (!item) return null;
+          const shop = item._shop || selectedShop.value;
+          const meta = salesMeta.value[shop] || {};
+          if (!meta.loaded) return null;      // 还没读 / 读失败 → 显示「—」，不误判成 0
+          // 赛狐一行都没返回：多半是该店铺不在当前赛狐账号下（多账号场景），
+          // 这时显示「—」而不是「0 单」，免得用户去关一批其实只是没权限的广告
+          if (meta.noData) return null;
+          const map = salesMetrics.value[shop] || {};
+          // 报表里没有这个父体（新上架 / 无流量）也按 0 算，否则筛选会漏掉它
+          return map[String(item.parent_sku)] || {
+            qty: 0, orders: 0, ad_cost: 0, ad_clicks: 0,
+            ad_sales: 0, sessions: 0, parent_asin: '', rows: 0
+          };
+        };
+
+        // 烧钱无单：一件没卖出去，广告却花了钱 —— 用户最想关掉的那批
+        const burnNoSale = (item) => {
+          const s = salesOf(item);
+          return !!s && Number(s.qty) <= 0 && Number(s.ad_cost) > 0;
+        };
+
+        const salesLoading = computed(() =>
+          !!(salesMeta.value[selectedShop.value] || {}).loading);
+        const salesError = computed(() =>
+          (salesMeta.value[selectedShop.value] || {}).error || '');
+        const salesSummary = computed(() =>
+          (salesMeta.value[selectedShop.value] || {}).summary || null);
+        // 汇总必须按**当前店铺全部父体**统计，而不是赛狐报表返回的那批 ——
+        // 报表里没有的父体（没曝光 / 没上架）在表格里同样算「0 单」，
+        // 用接口的 summary 会出现「零单 222」但筛出来 430 行的矛盾。
+        const salesLocalSummary = computed(() => {
+          const d = currentShopData.value;
+          const meta = salesMeta.value[selectedShop.value] || {};
+          if (!d || !meta.loaded || meta.noData) return null;
+          let zero = 0, burn = 0, wasted = 0, cost = 0;
+          (d.products || []).forEach(p => {
+            const s = salesOf(p);
+            if (s === null) return;
+            const c = Number(s.ad_cost || 0);
+            cost += c;
+            if (Number(s.qty) <= 0) {
+              zero += 1;
+              if (c > 0) { burn += 1; wasted += c; }
+            }
+          });
+          return {
+            total: (d.products || []).length,
+            zero_qty: zero,
+            burn_no_sale: burn,
+            wasted_cost: Math.round(wasted),
+            total_cost: Math.round(cost)
+          };
+        });
+        const salesRange = computed(() =>
+          (salesMeta.value[selectedShop.value] || {}).range || null);
+        // 该店铺在赛狐一行都没返回：多半是不在当前登录的赛狐账号下
+        const salesNoData = computed(() =>
+          !!(salesMeta.value[selectedShop.value] || {}).noData);
+
+        const loadSalesMetrics = async (shopName, sid, force = false) => {
+          if (!sid) return;
+          salesMeta.value = {
+            ...salesMeta.value,
+            [shopName]: { ...(salesMeta.value[shopName] || {}), loading: true, error: '' }
+          };
+          try {
+            const res = await fetch(
+              `/api/shops/${encodeURIComponent(sid)}/sales-metrics` +
+              `?days=${salesDays.value}&refresh=${force ? 1 : 0}`);
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.ok === false) {
+              salesMeta.value = {
+                ...salesMeta.value,
+                [shopName]: {
+                  loading: false, loaded: false,
+                  error: d.error || d.detail || '读取出单数据失败', summary: null
+                }
+              };
+              return;
+            }
+            salesMetrics.value = { ...salesMetrics.value, [shopName]: d.metrics || {} };
+            salesMeta.value = {
+              ...salesMeta.value,
+              [shopName]: {
+                loading: false, loaded: true, error: '',
+                noData: !!d.no_data,
+                summary: d.summary || null,
+                range: d.range || null,
+                cached: !!d.cached
+              }
+            };
+          } catch (e) {
+            salesMeta.value = {
+              ...salesMeta.value,
+              [shopName]: { loading: false, loaded: false, error: e.message || '网络异常', summary: null }
+            };
+          }
+        };
+
+        // 改「近 N 天」后重新拉当前店铺（其他店铺下次切过去时按新天数拉）
+        const refreshSalesMetrics = () => {
+          const sid = shopIdByName.value[selectedShop.value] || selectedDbShopId.value || '';
+          if (!sid) { showToast('请先载入本地商品库'); return; }
+          loadSalesMetrics(selectedShop.value, sid, true);
+        };
+
         const adCoverageLoading = computed(() =>
           !!(adCoverageMeta.value[selectedShop.value] || {}).loading);
         const adCoverageError = computed(() =>
@@ -1919,8 +2106,9 @@
             sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
           } else {
             sortKey.value = key;
-            // 数值型（价格 / 数量）默认从大到小，文本与状态默认升序
-            sortDir.value = ['avg_price', 'auto_count', 'manual_count', 'child_count', 'median_ratio'].includes(key)
+            // 数值型（价格 / 数量 / 花费）默认从大到小，文本与状态默认升序
+            sortDir.value = ['avg_price', 'auto_count', 'manual_count', 'child_count',
+                             'median_ratio', 'sales_qty', 'ad_cost_hist'].includes(key)
               ? 'desc' : 'asc';
           }
         };
@@ -1949,6 +2137,15 @@
             case 'child_count': return Number(item.child_count || 0);
             case 'avg_price': return Number(item.avg_price || 0);
             case 'median_ratio': return Number(item.median_ratio || 0);
+            // 出单数据没读到时排到最后，不跟真实的 0 单混在一起
+            case 'sales_qty': {
+              const s = salesOf(item);
+              return s === null ? -1 : Number(s.qty || 0);
+            }
+            case 'ad_cost_hist': {
+              const s = salesOf(item);
+              return s === null ? -1 : Number(s.ad_cost || 0);
+            }
             default: return String(item.parent_sku || '');
           }
         };
@@ -1967,6 +2164,16 @@
           // 只看未开启：把已经有开启广告的父体藏掉，专注补没开的
           if (adOnlyUnoffered.value) {
             list = list.filter(p => !(adStateOf(p) || {}).enabled);
+          }
+          // 只看 0 单 / 只看有单：配合「历史广告花费」降序就是「烧钱无单」排行榜
+          if (salesFilter.value) {
+            list = list.filter(p => {
+              const s = salesOf(p);
+              if (s === null) return false;
+              return salesFilter.value === 'zero'
+                ? Number(s.qty) <= 0
+                : Number(s.qty) > 0;
+            });
           }
           const sorted = [...list];
           const key = sortKey.value;
@@ -2214,6 +2421,8 @@
             initShop(selectedShop.value);
             // 异步读取「哪些父体已经开过广告」，不阻塞商品列表渲染
             loadAdCoverage(selectedShop.value, sid);
+            // 异步读取「出单量 / 历史广告花费」，同样不阻塞
+            loadSalesMetrics(selectedShop.value, sid);
             fileName.value = `本地库 · ${json.shop_name || sid}（${json.total_parents} 个父体）`;
             showToast(`已从本地库载入 ${json.total_parents} 个父体`);
           } catch (e) {
@@ -3968,6 +4177,10 @@
           autoCreating, autoCreateMsg, autoShopId, createAutoViaApi,
           adCoverage, adCoverageMeta, adOnlyUnoffered, adCoverageLoading,
           adCoverageError, adCoverageSummary, adStateOf, loadAdCoverage, refreshAdCoverage,
+          /* 出单量 / 历史广告花费（v2.14） */
+          salesMetrics, salesMeta, salesDays, salesFilter, salesOf, burnNoSale,
+          salesLoading, salesError, salesSummary, salesLocalSummary, salesRange, salesNoData,
+          loadSalesMetrics, refreshSalesMetrics,
           /* 数据源 */
           dataSource, showExcel, dbShops, selectedDbShopId, loadingDb, onDbShopChange, loadShopIntoAuto,
           /* 店铺命名与排序 */
