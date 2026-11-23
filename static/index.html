@@ -452,6 +452,13 @@
                     class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs rounded-lg font-medium transition-colors">
               {{ isAllFilteredSelected ? '取消勾选当前' : '全选当前结果' }}
             </button>
+            <button @click="openPortfolioDialog" :disabled="selectedProducts.length === 0 || !autoShopId || pfMoving"
+                    class="px-3.5 py-1.5 bg-violet-100 hover:bg-violet-200 disabled:opacity-50 disabled:cursor-not-allowed text-violet-700 text-xs font-semibold rounded-lg transition-colors"
+                    :title="autoShopId
+                            ? '把勾选父体的「已开启」广告活动移动到一个广告组合（暂停的不动）'
+                            : '需要先载入本地商品库（Excel 数据没有店铺 ID）'">
+              📁 移动到广告组合 ({{ selectedProducts.length }})
+            </button>
             <button @click="createAutoViaApi" :disabled="selectedProducts.length === 0 || autoCreating || !autoShopId"
                     class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors"
                     :title="autoShopId ? '调用赛狐接口直接创建自动广告活动（不用再上传 Bulk 表）' : '接口创建需要先载入本地商品库（Excel 数据没有店铺 ID）'">
@@ -463,6 +470,66 @@
             </button>
           </div>
         </section>
+
+        <!-- 移动到广告组合：结果条 -->
+        <div v-if="pfMsg"
+             class="p-3 rounded-lg border text-[11px] leading-5 whitespace-pre-line"
+             :class="pfMsgType === 'error'
+                     ? 'bg-rose-50 border-rose-200 text-rose-800'
+                     : 'bg-emerald-50 border-emerald-200 text-emerald-800'">
+          {{ pfMsg }}
+        </div>
+
+        <!-- 移动到广告组合：选择弹窗 -->
+        <div v-if="pfOpen" class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4"
+             @click.self="closePortfolioDialog">
+          <div class="bg-white rounded-xl shadow-2xl w-[540px] max-w-[94vw] overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-800">移动到广告组合</h3>
+              <button @click="closePortfolioDialog"
+                      class="text-slate-400 hover:text-slate-600 text-xl leading-none px-1">×</button>
+            </div>
+
+            <div class="p-5 space-y-4">
+              <div class="text-xs text-slate-600 leading-6 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                已勾选 <strong class="text-slate-900">{{ selectedProducts.length }}</strong> 个父体，
+                其中 <strong class="text-emerald-600">{{ pfCampaignCount }}</strong> 个「已开启」的活动会被移动。
+                <template v-if="pfSkippedCount">
+                  <br /><span class="text-amber-600">{{ pfSkippedCount }} 个父体没有开启中的广告，自动跳过。</span>
+                </template>
+                <br /><span class="text-[11px] text-slate-400">已暂停 / 已归档的活动不会移动。</span>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1.5">目标广告组合</label>
+                <select v-model="pfSelected"
+                        class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-violet-500">
+                  <option value="">请选择…</option>
+                  <option v-for="p in pfList" :key="p.portfolio_id" :value="p.portfolio_id">
+                    {{ p.portfolio_name }}
+                  </option>
+                </select>
+                <div v-if="pfLoading" class="mt-1.5 text-[11px] text-slate-400">正在读取广告组合…</div>
+                <div v-else-if="pfError" class="mt-1.5 text-[11px] text-rose-500">{{ pfError }}</div>
+                <div v-else-if="!pfList.length" class="mt-1.5 text-[11px] text-slate-400">
+                  该店铺还没有广告组合，请先去赛狐「广告管理 → 广告组合」创建一个。
+                </div>
+              </div>
+            </div>
+
+            <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button @click="closePortfolioDialog"
+                      class="px-3.5 py-1.5 text-xs rounded-lg bg-white border border-slate-300 text-slate-600 hover:bg-slate-100">
+                取消
+              </button>
+              <button @click="confirmMovePortfolio"
+                      :disabled="!pfSelected || pfMoving || pfCampaignCount === 0"
+                      class="px-4 py-1.5 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white">
+                {{ pfMoving ? '移动中…' : '确认移动' }}
+              </button>
+            </div>
+          </div>
+        </div>
 
         <!-- 接口直推结果 -->
         <div v-if="autoCreateMsg"
@@ -2071,6 +2138,133 @@
           if (!sid) { showToast('请先载入本地商品库'); return; }
           loadAdCoverage(selectedShop.value, sid, true);
         };
+
+        /* ============ 移动到广告组合（v2.14） ============ */
+        // 只移动 state=enabled 的活动：暂停 / 归档的不动（用户明确要求）。
+        // 活动 ID 取自 adCoverage 里的 enabled_campaign_ids（亚马逊 campaignId）。
+        const pfOpen = ref(false);
+        const pfList = ref([]);
+        const pfSelected = ref('');
+        const pfLoading = ref(false);
+        const pfMoving = ref(false);
+        const pfError = ref('');
+        const pfMsg = ref('');
+        const pfMsgType = ref('ok');
+
+        // 勾选的父体里，一共有多少个「已开启」活动会被移动
+        const pfCampaignCount = computed(() => {
+          const map = adCoverage.value[selectedShop.value] || {};
+          const seen = new Set();
+          (selectedProducts.value || []).forEach(p => {
+            const e = map[String(p.parent_sku)] || {};
+            (e.enabled_campaign_ids || []).forEach(id => seen.add(String(id)));
+          });
+          return seen.size;
+        });
+
+        // 勾选的父体里，多少个没有任何开启中的活动（会被跳过）
+        const pfSkippedCount = computed(() => {
+          const map = adCoverage.value[selectedShop.value] || {};
+          return (selectedProducts.value || []).filter(p => {
+            const e = map[String(p.parent_sku)] || {};
+            return !(e.enabled_campaign_ids || []).length;
+          }).length;
+        });
+
+        const openPortfolioDialog = async () => {
+          const sid = shopIdByName.value[selectedShop.value] || selectedDbShopId.value || '';
+          if (!sid) { showToast('请先载入本地商品库'); return; }
+          if (adCoverageLoading.value) {
+            showToast('正在读取广告状态，请等几秒再试');
+            return;
+          }
+          if (adCoverageError.value) {
+            showToast('广告状态读取失败，先点「广告状态」表头的 ↻ 重试');
+            return;
+          }
+          pfMsg.value = '';
+          pfSelected.value = '';
+          pfOpen.value = true;
+          pfLoading.value = true;
+          pfError.value = '';
+          try {
+            const res = await fetch(
+              `/api/shops/${encodeURIComponent(sid)}/portfolios`);
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.ok === false) {
+              pfError.value = d.error || d.detail || '读取广告组合失败';
+              pfList.value = [];
+              return;
+            }
+            pfList.value = d.portfolios || [];
+            if (pfList.value.length === 1) pfSelected.value = pfList.value[0].portfolio_id;
+          } catch (e) {
+            pfError.value = e.message || '网络异常';
+            pfList.value = [];
+          } finally {
+            pfLoading.value = false;
+          }
+        };
+
+        const closePortfolioDialog = () => {
+          if (pfMoving.value) return;
+          pfOpen.value = false;
+        };
+
+        const confirmMovePortfolio = async () => {
+          const sid = shopIdByName.value[selectedShop.value] || selectedDbShopId.value || '';
+          if (!sid || !pfSelected.value) return;
+          const target = pfList.value.find(p => p.portfolio_id === pfSelected.value);
+          const name = target ? target.portfolio_name : pfSelected.value;
+          const ok = window.confirm(
+            `将把 ${selectedProducts.value.length} 个父体下「已开启」的 ` +
+            `${pfCampaignCount.value} 个广告活动移动到「${name}」。\n\n` +
+            `已暂停 / 已归档的活动不会被移动。\n确认继续？`);
+          if (!ok) return;
+
+          pfMoving.value = true;
+          pfMsg.value = '';
+          try {
+            const res = await fetch('/api/auto-ads/move-to-portfolio', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: sid,
+                parent_skus: selectedProducts.value.map(p => p.parent_sku),
+                portfolio_id: pfSelected.value
+              })
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(d.detail || '移动失败');
+
+            pfMsgType.value = d.ok ? 'ok' : 'error';
+            let text = d.message || '';
+            if (d.campaigns) {
+              text += `\n涉及 ${d.matched_parents} 个父体 / ${d.campaigns} 个活动`;
+            }
+            if ((d.skipped || []).length) {
+              text += `\n跳过 ${d.skipped.length} 个父体（没有开启中的广告）：` +
+                      d.skipped.slice(0, 8).join('、') +
+                      (d.skipped.length > 8 ? ' …' : '');
+            }
+            if ((d.failed_ids || []).length) {
+              text += `\n失败 ${d.failed_ids.length} 个活动：` +
+                      d.failed_ids.slice(0, 6).join('、');
+            }
+            pfMsg.value = text.trim();
+            showToast(d.message || '已处理');
+            pfOpen.value = false;
+            // 组合归属变了，广告状态本身没变；刷新一次让下次移动拿到最新 ID
+            loadAdCoverage(selectedShop.value, sid, true);
+          } catch (e) {
+            pfMsgType.value = 'error';
+            pfMsg.value = '移动失败：' + (e.message || '网络异常');
+            showToast(pfMsg.value);
+          } finally {
+            pfMoving.value = false;
+          }
+        };
+
         const refreshingNames = ref(false);
         const dragging = ref(false);
         const error = ref('');
@@ -4182,6 +4376,10 @@
           autoCreating, autoCreateMsg, autoShopId, createAutoViaApi,
           adCoverage, adCoverageMeta, adFilter, adCoverageLoading,
           adCoverageError, adCoverageSummary, adStateOf, loadAdCoverage, refreshAdCoverage,
+          /* 移动到广告组合（v2.14） */
+          pfOpen, pfList, pfSelected, pfLoading, pfMoving, pfError, pfMsg, pfMsgType,
+          pfCampaignCount, pfSkippedCount,
+          openPortfolioDialog, closePortfolioDialog, confirmMovePortfolio,
           /* 出单量 / 历史广告花费（v2.14） */
           salesMetrics, salesMeta, salesDays, salesFilter, salesOf, burnNoSale,
           salesLoading, salesError, salesSummary, salesLocalSummary, salesRange, salesNoData,
