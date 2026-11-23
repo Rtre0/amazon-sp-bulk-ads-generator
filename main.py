@@ -210,7 +210,14 @@ class SearchTermQueryRequest(BaseModel):
 # ===========================================================================
 @app.get("/")
 def read_root():
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+    # 前端是单文件 SPA，每次升级都是直接改 index.html。
+    # 不给缓存头的话浏览器会按 Last-Modified 做启发式缓存，改完代码刷新还是旧页面
+    # （v2.14 就踩过：服务端已经是新版，用户看到的还是旧表格）。
+    # no-cache 不是不缓存，而是每次回源验证；内容没变时走 304，开销可忽略。
+    return FileResponse(
+        os.path.join(STATIC_DIR, "index.html"),
+        headers={"Cache-Control": "no-cache, must-revalidate"},
+    )
 
 
 @app.get("/api/health")

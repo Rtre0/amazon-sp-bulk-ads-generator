@@ -495,10 +495,12 @@
                             class="ml-1 align-middle text-[10px] text-blue-600 hover:text-blue-800 disabled:opacity-40"
                             :title="adCoverageLoading ? '正在读取赛狐广告数据…' : '重新读取赛狐广告数据'">↻</button>
                     <div class="mt-1 flex justify-center" @click.stop>
-                      <label class="inline-flex items-center gap-1 text-[10px] font-normal text-slate-500 cursor-pointer">
-                        <input type="checkbox" v-model="adOnlyUnoffered" class="accent-blue-600 w-3 h-3" />
-                        只看未开
-                      </label>
+                      <select v-model="adFilter"
+                              class="text-[10px] font-normal border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-600 focus:outline-none">
+                        <option value="">全部</option>
+                        <option value="unoffered">只看未开</option>
+                        <option value="enabled">只看开启</option>
+                      </select>
                     </div>
                   </th>
                   <th class="p-3 text-center whitespace-nowrap cursor-pointer select-none hover:text-blue-600"
@@ -1869,7 +1871,8 @@
         const adCoverage = ref({});
         // adCoverageMeta: {店铺名: {loading, error, summary, generated_at}}
         const adCoverageMeta = ref({});
-        const adOnlyUnoffered = ref(false);   // 只看未开启（含已暂停 / 未知）
+        // 广告状态筛选：'' 全部 / 'unoffered' 只看未开（含已暂停、未知）/ 'enabled' 只看开启
+        const adFilter = ref('');
 
         /* ============ 出单量 / 历史广告花费（v2.14） ============ */
         // salesMetrics: {店铺名: {父SKU: {qty, orders, ad_cost, ad_clicks, ad_sales, sessions}}}
@@ -2161,9 +2164,11 @@
               (p.product_name || '').toLowerCase().includes(kw)
             );
           }
-          // 只看未开启：把已经有开启广告的父体藏掉，专注补没开的
-          if (adOnlyUnoffered.value) {
+          // 广告状态筛选：只看未开（含已暂停 / 未知）或只看开启
+          if (adFilter.value === 'unoffered') {
             list = list.filter(p => !(adStateOf(p) || {}).enabled);
+          } else if (adFilter.value === 'enabled') {
+            list = list.filter(p => !!(adStateOf(p) || {}).enabled);
           }
           // 只看 0 单 / 只看有单：配合「历史广告花费」降序就是「烧钱无单」排行榜
           if (salesFilter.value) {
@@ -4175,7 +4180,7 @@
           setBidOverride, clearBidOverrides, copyBidToSelected, toggleBidEditor, bidEditorTitle,
           selectedCount,
           autoCreating, autoCreateMsg, autoShopId, createAutoViaApi,
-          adCoverage, adCoverageMeta, adOnlyUnoffered, adCoverageLoading,
+          adCoverage, adCoverageMeta, adFilter, adCoverageLoading,
           adCoverageError, adCoverageSummary, adStateOf, loadAdCoverage, refreshAdCoverage,
           /* 出单量 / 历史广告花费（v2.14） */
           salesMetrics, salesMeta, salesDays, salesFilter, salesOf, burnNoSale,
