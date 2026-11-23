@@ -435,6 +435,10 @@
                   · <strong class="text-rose-600">烧钱无单 {{ salesLocalSummary.burn_no_sale }}</strong>
                   <span class="text-slate-400">（共 ¥{{ fmt(salesLocalSummary.wasted_cost) }}）</span>
                 </template>
+                <template v-if="salesLocalSummary.cancelled_only">
+                  · <strong class="text-amber-600 cursor-help"
+                              title="这些父体区间内有订单，但被买家取消了。亚马逊口径下取消单不计入销量，所以「出单数量」是 0 —— 不是数据没读到">有取消单 {{ salesLocalSummary.cancelled_only }}</strong>
+                </template>
               </span>
               <span v-else-if="salesNoData" class="ml-2 pl-2 border-l border-slate-200 text-amber-600"
                     title="赛狐这个店铺没有返回任何数据。常见原因：该店铺不在当前登录的赛狐账号下（多账号场景需要切到对应账号），或该店铺还没做 SP-API 业务报告授权">
@@ -585,7 +589,7 @@
                   </th>
                   <th class="p-3 text-center whitespace-nowrap cursor-pointer select-none hover:text-blue-600"
                       @click="toggleSort('sales_qty')"
-                      :title="'点击按出单量排序。' + (salesRange ? ('当前区间：' + salesRange.start + ' ~ ' + salesRange.end) : '载入本地商品库后自动读取')">
+                      :title="'点击按出单量排序。口径：按下单日期统计，含未发货、不含已取消。' + (salesRange ? ('当前区间：' + salesRange.start + ' ~ ' + salesRange.end) : '载入本地商品库后自动读取')">
                     出单数量 <span class="ml-1 text-[10px]" :class="sortArrowClass('sales_qty')">{{ sortIcon('sales_qty') }}</span>
                     <button @click.stop="refreshSalesMetrics" :disabled="salesLoading"
                             class="ml-1 align-middle text-[10px] text-blue-600 hover:text-blue-800 disabled:opacity-40"
@@ -596,6 +600,7 @@
                         <option value="">全部</option>
                         <option value="zero">只看 0 单</option>
                         <option value="sold">只看有单</option>
+                        <option value="cancel">只看有取消单</option>
                       </select>
                     </div>
                   </th>
@@ -697,13 +702,23 @@
                           class="text-[11px] text-slate-400"
                           :title="salesError || (salesNoData ? '该店铺在赛狐当前账号下读不到数据（不是 0 单）' : (dataSource === 'db' ? '出单数据尚未读取，点表头 ↻ 重试' : 'Excel 导入的数据没有店铺 ID，无法读取出单量'))">—</span>
                     <span v-else-if="Number(salesOf(item).qty) > 0"
-                          class="font-bold text-emerald-600"
-                          :title="`区间内销量 ${salesOf(item).qty} 件 · 订单 ${salesOf(item).orders} 单`">
-                      {{ salesOf(item).qty }}
+                          class="inline-flex items-center gap-1 cursor-help" :title="salesTitle(item)">
+                      <span class="font-bold text-emerald-600">{{ salesOf(item).qty }}</span>
+                      <span v-if="pendingOf(item) > 0"
+                            class="text-[10px] font-bold text-sky-700 bg-sky-100 border border-sky-300 rounded px-1 py-px whitespace-nowrap">待发{{ pendingOf(item) }}</span>
+                      <span v-if="cancelledOf(item) > 0"
+                            class="text-[10px] text-amber-700 whitespace-nowrap">取消{{ cancelledOf(item) }}</span>
+                    </span>
+                    <!-- 有订单但被取消：亚马逊不计入销量，这里必须标出来，
+                         否则用户会以为「明明出过单，工具却没读到」 -->
+                    <span v-else-if="cancelledOf(item) > 0" class="inline-flex items-center gap-1 cursor-help"
+                          :title="salesTitle(item)">
+                      <span class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-slate-50 text-slate-400 border border-slate-200">0</span>
+                      <span class="text-[10px] font-bold text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px whitespace-nowrap">取消{{ cancelledOf(item) }}</span>
                     </span>
                     <span v-else
-                          class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200"
-                          title="区间内一件都没卖出去">0</span>
+                          class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 cursor-help"
+                          :title="salesTitle(item) || '区间内一件都没卖出去'">0</span>
                   </td>
                   <td class="p-3 text-right whitespace-nowrap">
                     <span v-if="salesOf(item) === null"
@@ -1961,8 +1976,38 @@
           // 报表里没有这个父体（新上架 / 无流量）也按 0 算，否则筛选会漏掉它
           return map[String(item.parent_sku)] || {
             qty: 0, orders: 0, ad_cost: 0, ad_clicks: 0,
-            ad_sales: 0, sessions: 0, parent_asin: '', rows: 0
+            ad_sales: 0, sessions: 0, cancelled: 0, refunds: 0,
+            pending: 0, report_qty: 0, qty_source: 'order',
+            parent_asin: '', rows: 0
           };
+        };
+
+        // 有订单但被买家取消：亚马逊口径不计入销量，报表 qty 会是 0。
+        // 这类必须单独标出来，否则用户会以为「明明出过单，工具却没读到」。
+        const cancelledOf = (item) => {
+          const s = salesOf(item);
+          return s ? Number(s.cancelled || 0) : 0;
+        };
+
+        // 已下单但还没发货的件数 —— 照样算出单，单独标「待发 N」
+        const pendingOf = (item) => {
+          const s = salesOf(item);
+          return s ? Number(s.pending || 0) : 0;
+        };
+
+        // 出单数量的悬停说明：把两个口径都摊开，避免「为什么跟报表不一样」
+        const salesTitle = (item) => {
+          const s = salesOf(item);
+          if (!s) return '';
+          const parts = [];
+          if (s.qty_source === 'report') {
+            parts.push('订单接口暂时不可用，已退回报表口径（只算已发货）');
+          }
+          parts.push(`下单 ${s.qty} 件 · 订单 ${s.orders} 笔`);
+          if (Number(s.pending || 0) > 0) parts.push(`其中 ${s.pending} 件未发货`);
+          if (Number(s.cancelled || 0) > 0) parts.push(`已取消 ${s.cancelled} 笔（不计入）`);
+          if (s.qty_source !== 'report') parts.push(`赛狐已发货口径 ${s.report_qty || 0} 件`);
+          return parts.join(' · ');
         };
 
         // 烧钱无单：一件没卖出去，广告却花了钱 —— 用户最想关掉的那批
@@ -1984,7 +2029,7 @@
           const d = currentShopData.value;
           const meta = salesMeta.value[selectedShop.value] || {};
           if (!d || !meta.loaded || meta.noData) return null;
-          let zero = 0, burn = 0, wasted = 0, cost = 0;
+          let zero = 0, burn = 0, wasted = 0, cost = 0, cancelledOnly = 0;
           (d.products || []).forEach(p => {
             const s = salesOf(p);
             if (s === null) return;
@@ -1992,6 +2037,7 @@
             cost += c;
             if (Number(s.qty) <= 0) {
               zero += 1;
+              if (Number(s.cancelled || 0) > 0) cancelledOnly += 1;
               if (c > 0) { burn += 1; wasted += c; }
             }
           });
@@ -1999,6 +2045,7 @@
             total: (d.products || []).length,
             zero_qty: zero,
             burn_no_sale: burn,
+            cancelled_only: cancelledOnly,
             wasted_cost: Math.round(wasted),
             total_cost: Math.round(cost)
           };
@@ -2365,10 +2412,12 @@
             list = list.filter(p => !!(adStateOf(p) || {}).enabled);
           }
           // 只看 0 单 / 只看有单：配合「历史广告花费」降序就是「烧钱无单」排行榜
+          // 只看有取消单：订单被买家取消，销量算 0，用来核对「明明出过单」的情况
           if (salesFilter.value) {
             list = list.filter(p => {
               const s = salesOf(p);
               if (s === null) return false;
+              if (salesFilter.value === 'cancel') return Number(s.cancelled || 0) > 0;
               return salesFilter.value === 'zero'
                 ? Number(s.qty) <= 0
                 : Number(s.qty) > 0;
@@ -4381,7 +4430,8 @@
           pfCampaignCount, pfSkippedCount,
           openPortfolioDialog, closePortfolioDialog, confirmMovePortfolio,
           /* 出单量 / 历史广告花费（v2.14） */
-          salesMetrics, salesMeta, salesDays, salesFilter, salesOf, burnNoSale,
+          salesMetrics, salesMeta, salesDays, salesFilter, salesOf, burnNoSale, cancelledOf,
+          pendingOf, salesTitle,
           salesLoading, salesError, salesSummary, salesLocalSummary, salesRange, salesNoData,
           loadSalesMetrics, refreshSalesMetrics,
           /* 数据源 */
