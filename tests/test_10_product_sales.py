@@ -7,6 +7,7 @@
   3. 同一父 SKU 命中多行时累加而不是覆盖
   4. 汇总口径：零出单 / 烧钱无单 / 浪费金额
   5. 数值兜底（None / "" / 非法字符串 → 0）
+  6. 取消单：有订单但被买家取消时，销量为 0 但必须留痕
 """
 import os
 import sys
@@ -131,6 +132,79 @@ BAD = [{"parentAsin": "B0AAA", "productTotalNumThis": None, "orderNumThis": "",
 mb = ps.build_metrics(BAD, {"B0AAA": "hua001"})
 check("脏数据全按 0 计", mb["hua001"]["qty"] == 0 and mb["hua001"]["ad_cost"] == 0,
       str(mb["hua001"]))
+
+# ---------------------------------------------------------------- 6. 取消单
+print("\n[6] 取消单（有订单但被买家取消）")
+# 亚马逊口径：被取消的订单不计入销量，只在 cancelOrderNumThis 里留痕。
+# 现场案例：tt1 一年内只有一笔 249-3141517-0325446，状态 Canceled，
+# 报表 productTotalNumThis=0 / cancelOrderNumThis=1 —— 必须标出来，
+# 否则用户会以为「明明出过单，工具却没读到」。
+CANCEL_ROWS = [
+    {"parentAsin": "B0CXL", "productTotalNumThis": 0, "orderNumThis": 0,
+     "cancelOrderNumThis": 1, "cancelOrderNumRateThis": 100.0, "adCostThis": 1430.45},
+    {"parentAsin": "B0MIX", "productTotalNumThis": 2, "orderNumThis": 2,
+     "cancelOrderNumThis": 1, "adCostThis": 50.0},
+    {"parentAsin": "B0PURE", "productTotalNumThis": 3, "orderNumThis": 3,
+     "adCostThis": 0.0},
+]
+mc = ps.build_metrics(CANCEL_ROWS, {"B0CXL": "tt1", "B0MIX": "hua001", "B0PURE": "hua002"})
+check("取消单数被记录", mc["tt1"]["cancelled"] == 1, str(mc["tt1"]["cancelled"]))
+check("取消单不计入销量", mc["tt1"]["qty"] == 0, str(mc["tt1"]["qty"]))
+check("取消单不计入订单数", mc["tt1"]["orders"] == 0, str(mc["tt1"]["orders"]))
+check("有单也有取消时销量照算", mc["hua001"]["qty"] == 2, str(mc["hua001"]["qty"]))
+check("有单也有取消时取消数独立", mc["hua001"]["cancelled"] == 1, str(mc["hua001"]["cancelled"]))
+check("字段缺失按 0", mc["hua002"]["cancelled"] == 0, str(mc["hua002"]["cancelled"]))
+
+summ2 = ps.summarize(mc)
+check("零单只算真正 0 件的那个", summ2["zero_qty"] == 1, str(summ2["zero_qty"]))
+check("有取消单 1 个", summ2["cancelled_only"] == 1, str(summ2["cancelled_only"]))
+check("取消单合计 2 笔", summ2["cancelled_total"] == 2, str(summ2["cancelled_total"]))
+check("有单也有取消的父体不算零单",
+      "hua001" not in [k for k, v in mc.items() if v["qty"] <= 0])
+check("无取消字段时汇总不报错",
+      ps.summarize({"x": {"qty": 0, "ad_cost": 0}})["cancelled_only"] == 0)
+
+# ---------------------------------------------------------------- 7. 订单口径
+print("\n[7] 订单口径（下单即算，排除取消）")
+
+
+def _order(status, items):
+    return {"orderStatus": status, "orderItemVoList": [
+        {"asin": a, "sellerSku": s, "parentAsin": p, "quantityOrdered": q}
+        for a, s, p, q in items
+    ]}
+
+
+ORDERS = [
+    _order("Shipped", [("B0KID1", "tt1-上-12mm", "B0PAR", 2)]),
+    _order("Unshipped", [("B0KID2", "tt1-下-16mm", "B0PAR", 1)]),
+    _order("Canceled", [("B0KID3", "tt1-下-12mm", "B0PAR", 5)]),
+    # 商品重上架：子 ASIN 不在库里，父 ASIN 也是旧的，只剩 sellerSku 能认
+    _order("Shipped", [("B0OLD1", "rs122-80*50*80cm-A", "B0OLDPAR", 1)]),
+    _order("Shipped", [("B0OLD2", "rs122-70*40*80cm-A", "B0OLDPAR", 1)]),
+    # 前缀陷阱：rs12 不能抢走 rs122 的单
+    _order("Shipped", [("B0OLD3", "rs1221-xx", "B0OLDPAR", 1)]),
+]
+om, st = ps.build_order_metrics(
+    ORDERS,
+    {"B0KID1": "tt1", "B0KID2": "tt1"},
+    msku_to_parent={"TT1-上-12MM": "tt1"},
+    parent_asin_to_sku={"B0PAR": "tt1", "RS122": "rs122", "RS12": "rs12"},
+)
+check("未发货也算出单", om["tt1"]["qty"] == 3, str(om["tt1"]["qty"]))
+check("订单数按笔算", om["tt1"]["orders"] == 2, str(om["tt1"]["orders"]))
+check("取消单不计入件数", om["tt1"]["qty"] == 3)
+check("取消单单独计数", om["tt1"]["cancelled"] == 1, str(om["tt1"]["cancelled"]))
+check("未发货件数单独标记", om["tt1"]["pending"] == 1, str(om["tt1"]["pending"]))
+check("重上架订单靠 sellerSku 归到父体", om.get("rs122", {}).get("qty") == 2,
+      str(om.get("rs122")))
+check("最长前缀优先，rs12 不吃 rs1221", "rs12" not in om, str(list(om)))
+check("无法归属的订单被统计", st["unmapped_orders"] == 1, str(st))
+
+MULTI = [_order("Shipped", [("B0KID1", "a", "B0PAR", 1), ("B0KID2", "b", "B0PAR", 1)])]
+om2, _ = ps.build_order_metrics(MULTI, {"B0KID1": "tt1", "B0KID2": "tt1"})
+check("同一单两个子体只算 1 笔订单", om2["tt1"]["orders"] == 1, str(om2["tt1"]))
+check("同一单两个子体件数累加", om2["tt1"]["qty"] == 2, str(om2["tt1"]["qty"]))
 
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
