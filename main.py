@@ -106,6 +106,17 @@ class AutoAdCreateRequest(BaseModel):
     settings: Dict[str, Any] = {}
 
 
+class MovePortfolioRequest(BaseModel):
+    """把一批父 SKU 的**已开启**广告活动移动到指定广告组合（v2.14）。
+
+    只处理 ``state == enabled`` 的活动 —— 暂停 / 归档的不动，
+    这是用户的明确要求（暂停的活动移过去没有意义，还会污染组合）。
+    """
+    shop_id: str
+    parent_skus: List[str] = []
+    portfolio_id: str = ""
+
+
 class DictEntry(BaseModel):
     ja: str
     zh: str
@@ -936,11 +947,21 @@ def get_ad_coverage(shop_id: str, refresh: int = 0, days: int = 60):
     - 结果缓存 10 分钟，避免每次切店铺都打接口
     - 拉取失败时返回 ``ok=false``，前端显示「未知」而不是误判成「未开启」
     """
+    payload, cached = _load_coverage(shop_id, days=days, refresh=bool(refresh))
+    return {**payload, "cached": cached}
+
+
+def _load_coverage(shop_id: str, days: int = 60, refresh: bool = False):
+    """取店铺的父 SKU 广告状态，带 10 分钟缓存。
+
+    返回 ``(payload, cached)``。移动广告组合也要用它拿「已开启活动 ID」，
+    所以抽成独立函数，两个接口共用同一份缓存。
+    """
     now = time.time()
     with _AD_COVERAGE_LOCK:
         cached = _AD_COVERAGE_CACHE.get(shop_id)
     if cached and not refresh and now - cached["ts"] < _AD_COVERAGE_TTL:
-        return {**cached["data"], "cached": True}
+        return cached["data"], True
 
     parents = db.get_parent_sku_map(shop_id)
     if not parents:
@@ -949,14 +970,14 @@ def get_ad_coverage(shop_id: str, refresh: int = 0, days: int = 60):
             "error": "本地库暂无该店铺商品，请先同步商品后再判断广告状态",
             "shop_id": shop_id,
             "coverage": {},
-        }
+        }, False
     if not sf.has_valid_cookies():
         return {
             "ok": False,
             "error": "赛狐 Cookie 未配置或已过期，无法读取广告状态",
             "shop_id": shop_id,
             "coverage": {},
-        }
+        }, False
 
     try:
         shop = db.get_shop(shop_id) or {}
@@ -972,12 +993,128 @@ def get_ad_coverage(shop_id: str, refresh: int = 0, days: int = 60):
             "error": f"读取赛狐广告数据失败：{exc}",
             "shop_id": shop_id,
             "coverage": {},
-        }
+        }, False
 
     payload = {"ok": True, "generated_at": datetime.datetime.now().isoformat(timespec="seconds"), **data}
     with _AD_COVERAGE_LOCK:
         _AD_COVERAGE_CACHE[shop_id] = {"ts": now, "data": payload}
-    return {**payload, "cached": False}
+    return payload, False
+
+
+# ===========================================================================
+# 广告组合：列表 + 把已开启的活动移进去（v2.14）
+# ===========================================================================
+# 用户筛出「零出单还在烧钱」的父 SKU 之后，下一步是把它们的广告归到一个
+# 专门的组合里集中处理。只移动 state=enabled 的活动，暂停 / 归档不动。
+_PORTFOLIO_CACHE: Dict[str, Dict[str, Any]] = {}
+_PORTFOLIO_TTL = 600            # 10 分钟
+_PORTFOLIO_LOCK = threading.Lock()
+
+
+@app.get("/api/shops/{shop_id}/portfolios")
+def get_portfolios(shop_id: str, refresh: int = 0):
+    """返回该店铺可选的广告组合列表（用于「移动到广告组合」下拉）。"""
+    from core import portfolio as pf
+
+    now = time.time()
+    with _PORTFOLIO_LOCK:
+        cached = _PORTFOLIO_CACHE.get(shop_id)
+    if cached and not refresh and now - cached["ts"] < _PORTFOLIO_TTL:
+        return {"ok": True, "shop_id": shop_id,
+                "portfolios": cached["data"], "cached": True}
+
+    if not sf.has_valid_cookies():
+        return {"ok": False, "shop_id": shop_id, "portfolios": [],
+                "error": "赛狐 Cookie 未配置或已过期"}
+
+    try:
+        shop = db.get_shop(shop_id) or {}
+        acc_id = shop.get("account_id") or ""
+        ctx = sf.use_account(acc_id) if acc_id else contextlib.nullcontext()
+        with ctx:
+            items = pf.list_portfolios(shop_id)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "shop_id": shop_id, "portfolios": [],
+                "error": f"读取广告组合失败：{exc}"}
+
+    with _PORTFOLIO_LOCK:
+        _PORTFOLIO_CACHE[shop_id] = {"ts": now, "data": items}
+    return {"ok": True, "shop_id": shop_id, "portfolios": items, "cached": False}
+
+
+@app.post("/api/auto-ads/move-to-portfolio")
+def move_to_portfolio(req: MovePortfolioRequest):
+    """把指定父 SKU 的**已开启**广告活动移动到目标广告组合。
+
+    流程：
+      1. 读该店铺的父 SKU 广告状态（复用 ad-coverage 的缓存）
+      2. 只收 ``enabled_campaign_ids``，暂停 / 归档一律跳过
+      3. 去重后一次调用赛狐 ``portfolio/movePortFolioData``
+
+    返回里带 ``skipped``：那些没有开启中活动的父 SKU（不报错，只是不动）。
+    """
+    from core import portfolio as pf
+
+    shop_id = (req.shop_id or "").strip()
+    parent_skus = [str(x).strip() for x in (req.parent_skus or []) if str(x).strip()]
+    portfolio_id = str(req.portfolio_id or "").strip()
+
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="缺少 shop_id")
+    if not parent_skus:
+        raise HTTPException(status_code=400, detail="请先勾选要移动的父 SKU")
+    if not portfolio_id:
+        raise HTTPException(status_code=400, detail="请选择目标广告组合")
+
+    payload, _ = _load_coverage(shop_id, days=60, refresh=False)
+    if payload.get("ok") is False:
+        raise HTTPException(status_code=400, detail=payload.get("error") or "读取广告状态失败")
+
+    coverage = payload.get("coverage") or {}
+    campaign_ids: List[str] = []
+    seen = set()
+    skipped: List[str] = []
+    matched: List[str] = []
+
+    for psku in parent_skus:
+        entry = coverage.get(psku) or {}
+        ids = entry.get("enabled_campaign_ids") or []
+        if not ids:
+            skipped.append(psku)
+            continue
+        matched.append(psku)
+        for cid in ids:
+            cid = str(cid)
+            if cid and cid not in seen:
+                seen.add(cid)
+                campaign_ids.append(cid)
+
+    if not campaign_ids:
+        return {
+            "ok": False,
+            "message": "勾选的父 SKU 没有开启中的广告活动（暂停的不移动）",
+            "parent_skus": len(parent_skus),
+            "matched_parents": 0,
+            "campaigns": 0,
+            "skipped": skipped,
+        }
+
+    shop = db.get_shop(shop_id) or {}
+    acc_id = shop.get("account_id") or ""
+    ctx = sf.use_account(acc_id) if acc_id else contextlib.nullcontext()
+    with ctx:
+        result = pf.move_campaigns(shop_id, campaign_ids, portfolio_id)
+
+    return {
+        "ok": bool(result.get("ok")),
+        "message": result.get("message"),
+        "parent_skus": len(parent_skus),
+        "matched_parents": len(matched),
+        "campaigns": len(campaign_ids),
+        "moved": result.get("moved", 0),
+        "failed_ids": result.get("failed_ids") or [],
+        "skipped": skipped,
+    }
 
 
 # ===========================================================================
