@@ -327,11 +327,17 @@ def create_auto_via_api(req: AutoAdCreateRequest):
     include_targeting = bool(settings.get("include_targeting", True))
     include_placement = bool(settings.get("include_placement", True))
 
-    # 广告活动站点：amazonAll = 亚马逊全站，amazonBusiness = 亚马逊企业购（只投 B2B）
+    # 广告活动站点（亚马逊后台的「站点」三选一）：
+    #   amazonAll      亚马逊及其他网站（站内 + 站外精选网站/App）
+    #   amazonBusiness 亚马逊企业购（只触达 B2B 企业采购客户）
+    #   amazonHaul     亚马逊 Haul（低价商城）
     campaign_site = str(settings.get("campaign_site") or "amazonAll").strip()
-    if campaign_site not in ("amazonAll", "amazonBusiness"):
+    if campaign_site not in ("amazonAll", "amazonBusiness", "amazonHaul"):
         campaign_site = "amazonAll"
     is_business = campaign_site == "amazonBusiness"
+    is_haul = campaign_site == "amazonHaul"
+    # 企业购 / Haul 都不走三个普通广告位
+    use_normal_placements = not (is_business or is_haul)
 
     def _raw(key: str, item: Optional[Dict[str, Any]] = None) -> Any:
         """取配置值：父体级覆盖优先，未填（None / 空串）则回落顶部统一设置。
@@ -408,9 +414,13 @@ def create_auto_via_api(req: AutoAdCreateRequest):
                 bid_sub=_bid("bid_substitutes", 25, item),
                 bid_comp=_bid("bid_complements", 20, item),
                 products=products,
-                placement_top=None if is_business else _pct("placement_top_pct", item),
-                placement_rest_of_search=None if is_business else _pct("placement_rest_pct", item),
-                placement_product_page=None if is_business else _pct("placement_product_pct", item),
+                placement_top=_pct("placement_top_pct", item) if use_normal_placements else None,
+                placement_rest_of_search=(
+                    _pct("placement_rest_pct", item) if use_normal_placements else None
+                ),
+                placement_product_page=(
+                    _pct("placement_product_pct", item) if use_normal_placements else None
+                ),
                 campaign_site=campaign_site,
                 placement_business=(
                     _pct("placement_business_pct", item, force=True) if is_business else None
