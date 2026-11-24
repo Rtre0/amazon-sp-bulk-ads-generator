@@ -1376,15 +1376,23 @@ def build_auto_ad_payload(
     - ``legacyForSales`` — 动态竞价-只降低
     - ``manual`` — 固定竞价
 
-    ``campaign_site`` 枚举（赛狐前端的「广告活动站点」）：
-    - ``amazonAll`` — 亚马逊（全站）
-    - ``amazonBusiness`` — 亚马逊企业购（只投 B2B 企业买家）
+    ``campaign_site`` 枚举（亚马逊后台的「站点」，三选一）：
+    - ``amazonAll`` — 亚马逊及其他网站：站内（含企业购平台）+ 站外精选网站/App
+    - ``amazonBusiness`` — 亚马逊企业购：B2B 方案，只触达企业采购客户
+    - ``amazonHaul`` — 亚马逊 Haul：只触达 Haul 低价商城的顾客
 
-    选 ``amazonBusiness`` 时广告位只剩「企业购」一个，顶部 / 商品页 / 其余搜索页
-    这三个普通广告位必须留空，否则亚马逊会判为不适用广告位。
+    广告位随站点变化，这是亚马逊侧的硬规则：
+
+    - ``amazonAll``    → 顶部 / 商品页 / 其余搜索页 三个普通广告位
+    - ``amazonBusiness`` → 只有「企业购」一个，三个普通广告位必须留空
+    - ``amazonHaul``   → 不提交任何广告位（Haul 商城没有这三个位置）
+
     企业购仅部分站点支持（美加墨德英法意西印日），JP 在支持范围内。
     """
     is_business = campaign_site == "amazonBusiness"
+    is_haul = campaign_site == "amazonHaul"
+    # 企业购 / Haul 都不走三个普通广告位
+    use_normal_placements = not (is_business or is_haul)
     today = start_date or time.strftime("%Y-%m-%d")
     return {
         "shopId": shop_id,
@@ -1396,9 +1404,9 @@ def build_auto_ad_payload(
             "dailyBudget": str(daily_budget),
             "targetingType": "auto",
             "strategy": strategy,
-            "placementTop": None if is_business else placement_top,
-            "placementProductPage": None if is_business else placement_product_page,
-            "placementRestOfSearch": None if is_business else placement_rest_of_search,
+            "placementTop": placement_top if use_normal_placements else None,
+            "placementProductPage": placement_product_page if use_normal_placements else None,
+            "placementRestOfSearch": placement_rest_of_search if use_normal_placements else None,
             "placementSiteAmazonBusiness": placement_business if is_business else None,
             "creativeBidPercentage": None,
             "campaignSite": campaign_site,
