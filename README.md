@@ -3,13 +3,13 @@
 > 亚马逊 SP 广告投放工作台：**赛狐 ERP 数据进来 → 商品与搜索词分析 → 自动广告、手动广告批量开出来**。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v2.16.0-2f81f7">
+  <img alt="version" src="https://img.shields.io/badge/version-v2.16.1-2f81f7">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python\&logoColor=white">
   <img alt="vue" src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs\&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-456%20assertions-success">
+  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-463%20assertions-success">
 </p>
 
-> **当前版本 v2.16.0 · 2026-11-24**
+> **当前版本 v2.16.1 · 2026-11-24**
 > v2.7.0 起把 GitHub 上停留在 **v10.0.0（2026-10-30）** 的仓库补齐到最新；
 > v2.8.0 增加店铺命名与按名字排序，修掉「查询并同步」按钮无响应；
 > v2.9.0 增加平滑调价（低价多涨、高价少涨）并统一了整站视觉；
@@ -20,7 +20,8 @@
 > v2.14.0 在自动广告表里加「出单数量 / 历史广告花费」两列，一眼筛出零出单却一直在烧钱的父体；
 > v2.14.2 把出单量改成按下单日期统计（未发货也算、取消不算），并让重上架商品的旧订单也能归到父体；
 > v2.15.0 创建活动时可选「站点」：亚马逊及其他网站 / 亚马逊企业购 / 亚马逊 Haul，广告位随站点自动切换；
-> v2.16.0 自动广告表加「企业购广告」列，一眼看出哪些父体还没开企业购。
+> v2.16.0 自动广告表加「企业购广告」列，一眼看出哪些父体还没开企业购；
+> v2.16.1 修好登录失效时把「读不到」显示成「未开 / 0 单」的问题，读不到就显示「—」。
 
 ## 文档
 
