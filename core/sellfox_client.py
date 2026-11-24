@@ -815,6 +815,26 @@ def login_and_capture(
 # ---------------------------------------------------------------------------
 # 请求封装
 # ---------------------------------------------------------------------------
+#: 赛狐「登录态失效」返回码。实测 Cookie 过期后所有网关都返回
+#: ``{"code": 2001, "msg": "验证失败", "data": null}``，HTTP 仍是 200。
+#: 这种响应如果被当成「空数据」处理，会把「读不到」误判成「没有」——
+#: 例如广告状态全显示「未开启」、出单量全显示 0。必须显式抛错。
+AUTH_ERROR_CODES = {2001, 4001, 401, 403}
+
+
+def _raise_if_auth_failed(result: Dict[str, Any], path: str = "") -> None:
+    """登录态失效时抛错，避免「读不到」被当成「没有」。"""
+    if not isinstance(result, dict):
+        return
+    code = result.get("code")
+    if code in AUTH_ERROR_CODES:
+        msg = result.get("msg") or result.get("message") or "验证失败"
+        raise RuntimeError(
+            f"赛狐登录已失效（{msg}），请重新登录账号后再试"
+            + (f"（接口：{path}）" if path else "")
+        )
+
+
 def _build_headers(content_type: str = "application/json") -> Dict[str, str]:
     """构建请求头（含 Cookie）。"""
     return {
@@ -868,6 +888,7 @@ def post_json(
         except (json.JSONDecodeError, TypeError):
             pass
 
+    _raise_if_auth_failed(result, path)
     return result
 
 

@@ -120,6 +120,29 @@ check("amazonHaul 清空普通广告位（Haul 商城没有这三个位置）",
 check("未知站点按普通站点处理（广告位照常，不误清空）",
       build(campaign_site="__x__", placement_top="50")["placementTop"] == "50")
 
+# ------------------------------------------------- 7. 登录态失效不能被当成空数据
+# 实测：Cookie 过期后赛狐所有网关都返回 {"code":2001,"msg":"验证失败","data":null}，
+# HTTP 依然是 200。如果把它当「空数据」处理，广告状态会全部显示「未开启」、
+# 出单量会全部显示 0 —— 用户会照着假数据去批量建活动。必须显式抛错。
+print("\n[7] 登录态失效（code=2001）必须抛错，不能当成「没有数据」")
+check("2001 在失效码集合里", 2001 in sf.AUTH_ERROR_CODES)
+
+
+def _raises(payload):
+    try:
+        sf._raise_if_auth_failed(payload, "campaign/getAllCampaignData")
+        return False
+    except RuntimeError as exc:
+        return "重新登录" in str(exc)
+
+
+check("2001 抛错", _raises({"code": 2001, "msg": "验证失败", "data": None}))
+check("2001 抛错（403 也算）", _raises({"code": 403, "msg": "forbidden"}))
+check("code=0 不抛错", not _raises({"code": 0, "data": {"rows": []}}))
+check("code=200 不抛错（不是失效码）", not _raises({"code": 200, "data": {}}))
+check("没有 code 字段不抛错", not _raises({"data": {"rows": []}}))
+check("空响应不抛错", not _raises(None))
+
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
 print("=" * 78)
