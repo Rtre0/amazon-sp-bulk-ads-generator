@@ -63,7 +63,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.14.2"
+__version__ = "2.15.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -327,6 +327,12 @@ def create_auto_via_api(req: AutoAdCreateRequest):
     include_targeting = bool(settings.get("include_targeting", True))
     include_placement = bool(settings.get("include_placement", True))
 
+    # 广告活动站点：amazonAll = 亚马逊全站，amazonBusiness = 亚马逊企业购（只投 B2B）
+    campaign_site = str(settings.get("campaign_site") or "amazonAll").strip()
+    if campaign_site not in ("amazonAll", "amazonBusiness"):
+        campaign_site = "amazonAll"
+    is_business = campaign_site == "amazonBusiness"
+
     def _raw(key: str, item: Optional[Dict[str, Any]] = None) -> Any:
         """取配置值：父体级覆盖优先，未填（None / 空串）则回落顶部统一设置。
 
@@ -338,9 +344,14 @@ def create_auto_via_api(req: AutoAdCreateRequest):
                 return val
         return settings.get(key)
 
-    def _pct(key: str, item: Optional[Dict[str, Any]] = None) -> Optional[str]:
-        """广告位溢价：0 视为不做加成（与 Bulk 一致，不提交该字段）。"""
-        if not include_placement:
+    def _pct(key: str, item: Optional[Dict[str, Any]] = None,
+             force: bool = False) -> Optional[str]:
+        """广告位溢价：0 视为不做加成（与 Bulk 一致，不提交该字段）。
+
+        ``force=True`` 用于企业购广告位 —— 企业购活动只有这一个广告位，
+        不跟着「生成广告位加成行」开关走，否则用户填了溢价却不生效。
+        """
+        if not include_placement and not force:
             return None
         try:
             val = int(float(_raw(key, item) or 0))
@@ -397,9 +408,13 @@ def create_auto_via_api(req: AutoAdCreateRequest):
                 bid_sub=_bid("bid_substitutes", 25, item),
                 bid_comp=_bid("bid_complements", 20, item),
                 products=products,
-                placement_top=_pct("placement_top_pct", item),
-                placement_rest_of_search=_pct("placement_rest_pct", item),
-                placement_product_page=_pct("placement_product_pct", item),
+                placement_top=None if is_business else _pct("placement_top_pct", item),
+                placement_rest_of_search=None if is_business else _pct("placement_rest_pct", item),
+                placement_product_page=None if is_business else _pct("placement_product_pct", item),
+                campaign_site=campaign_site,
+                placement_business=(
+                    _pct("placement_business_pct", item, force=True) if is_business else None
+                ),
             )
             resp = sf.create_sp_ad(payload)
             check = sf.check_create_result(resp)
