@@ -1366,6 +1366,8 @@ def build_auto_ad_payload(
     placement_top: Optional[str] = None,
     placement_product_page: Optional[str] = None,
     placement_rest_of_search: Optional[str] = None,
+    campaign_site: str = "amazonAll",
+    placement_business: Optional[str] = None,
 ) -> Dict[str, Any]:
     """构建自动投放 SP 广告的请求体。
 
@@ -1373,7 +1375,16 @@ def build_auto_ad_payload(
     - ``autoForSales`` — 动态竞价-提高和降低
     - ``legacyForSales`` — 动态竞价-只降低
     - ``manual`` — 固定竞价
+
+    ``campaign_site`` 枚举（赛狐前端的「广告活动站点」）：
+    - ``amazonAll`` — 亚马逊（全站）
+    - ``amazonBusiness`` — 亚马逊企业购（只投 B2B 企业买家）
+
+    选 ``amazonBusiness`` 时广告位只剩「企业购」一个，顶部 / 商品页 / 其余搜索页
+    这三个普通广告位必须留空，否则亚马逊会判为不适用广告位。
+    企业购仅部分站点支持（美加墨德英法意西印日），JP 在支持范围内。
     """
+    is_business = campaign_site == "amazonBusiness"
     today = start_date or time.strftime("%Y-%m-%d")
     return {
         "shopId": shop_id,
@@ -1385,12 +1396,12 @@ def build_auto_ad_payload(
             "dailyBudget": str(daily_budget),
             "targetingType": "auto",
             "strategy": strategy,
-            "placementTop": placement_top,
-            "placementProductPage": placement_product_page,
-            "placementRestOfSearch": placement_rest_of_search,
-            "placementSiteAmazonBusiness": None,
+            "placementTop": None if is_business else placement_top,
+            "placementProductPage": None if is_business else placement_product_page,
+            "placementRestOfSearch": None if is_business else placement_rest_of_search,
+            "placementSiteAmazonBusiness": placement_business if is_business else None,
             "creativeBidPercentage": None,
-            "campaignSite": "amazonAll",
+            "campaignSite": campaign_site,
             "name": campaign_name,
             "portfolioId": portfolio_id,
             "audienceId": "",
