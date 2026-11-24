@@ -36,6 +36,12 @@ _TYPE_AUTO = "auto"
 _TYPE_MANUAL = "manual"
 _ENABLED = "enabled"
 
+# 广告活动站点（亚马逊后台的「站点」三选一，v2.15）
+_SITE_KEYS = ("campaignSite", "campaign_site", "site")
+_SITE_ALL = "amazonall"
+_SITE_BUSINESS = "amazonbusiness"
+_SITE_HAUL = "amazonhaul"
+
 #: 单次批量查询广告商品的活动数（太大容易被接口截断）
 CAMPAIGN_BATCH_SIZE = 80
 #: 每批广告商品最多翻多少页（500/页，够覆盖单批 80 个活动的全部商品）
@@ -78,6 +84,22 @@ def campaign_type(campaign: Dict[str, Any]) -> str:
             return _TYPE_MANUAL
         if "自动" in name or re.search(r"(?i)\bauto\b", name):
             return _TYPE_AUTO
+    return ""
+
+
+def campaign_site(campaign: Dict[str, Any]) -> str:
+    """读取广告活动的「站点」（v2.15）。
+
+    返回小写字符串：``amazonall`` / ``amazonbusiness`` / ``amazonhaul``，
+    字段缺失时返回空串（按亚马逊及其他网站处理）。
+
+    亚马逊后台建活动时这里是三选一，其中 ``amazonbusiness`` 就是
+    「亚马逊企业购」—— 只触达 B2B 企业采购客户的那种活动。
+    """
+    for key in _SITE_KEYS:
+        val = campaign.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().lower()
     return ""
 
 
@@ -134,10 +156,14 @@ def build_coverage(
         ``{父SKU: {"enabled": bool, "state": "enabled"|"paused"|"none",
         "campaigns": [已开启的活动名], "paused_campaigns": [暂停的活动名],
         "auto_count": 已开启的自动活动数, "manual_count": 已开启的手动活动数,
-        "other_count": 类型不明的已开启活动数}}``
+        "other_count": 类型不明的已开启活动数,
+        "business_count": 已开启的**企业购**活动数,
+        "business_paused": 暂停的企业购活动数,
+        "business_campaigns": [已开启的企业购活动名]}}``
 
-    ``auto_count`` / ``manual_count`` 按**活动**计数（同一父体多个子体挂在
-    同一个活动里只算 1 条），依据活动字段 ``targetingType``，缺失时按活动名兜底。
+    ``auto_count`` / ``manual_count`` / ``business_count`` 都按**活动**计数
+    （同一父体多个子体挂在同一个活动里只算 1 条）。前两个依据 ``targetingType``，
+    ``business_count`` 依据 ``campaignSite == amazonBusiness``。
     """
     # SKU → 父 SKU（一个 MSKU 理论上只属于一个父体，用 set 兜住脏数据）
     sku_to_parents: Dict[str, set] = {}
@@ -153,6 +179,7 @@ def build_coverage(
     state_by_cid: Dict[str, str] = {}
     name_by_cid: Dict[str, str] = {}
     type_by_cid: Dict[str, str] = {}
+    site_by_cid: Dict[str, str] = {}
     for camp in campaigns or []:
         cid = _campaign_id(camp)
         if not cid:
@@ -160,18 +187,22 @@ def build_coverage(
         state_by_cid[cid] = campaign_state(camp)
         name_by_cid[cid] = _campaign_name(camp)
         type_by_cid[cid] = campaign_type(camp)
+        site_by_cid[cid] = campaign_site(camp)
 
     result: Dict[str, Dict[str, Any]] = {
         str(pk): {"enabled": False, "state": "none",
                   "campaigns": [], "paused_campaigns": [],
                   "enabled_campaign_ids": [],
-                  "auto_count": 0, "manual_count": 0, "other_count": 0}
+                  "auto_count": 0, "manual_count": 0, "other_count": 0,
+                  "business_count": 0, "business_paused": 0,
+                  "business_campaigns": []}
         for pk in parents.keys()
     }
 
     # 每个父体「已开启」的活动 ID 集合：按活动计数，先收集合再分类，
     # 避免同一活动下的多个子体把计数放大。
     enabled_cids: Dict[str, set] = {}
+    paused_cids: Dict[str, set] = {}
 
     def _mark(parent_sku: str, cid: str) -> None:
         entry = result.get(parent_sku)
@@ -185,6 +216,7 @@ def build_coverage(
             if label not in entry["campaigns"]:
                 entry["campaigns"].append(label)
         elif state:
+            paused_cids.setdefault(parent_sku, set()).add(cid)
             if label not in entry["paused_campaigns"]:
                 entry["paused_campaigns"].append(label)
 
@@ -226,6 +258,20 @@ def build_coverage(
         # 已开启活动的**亚马逊 campaignId**（移动广告组合用它；
         # 暂停接口 spCampaign/updateState 用的是内部 id，别混）
         entry["enabled_campaign_ids"] = sorted(cids)
+
+        # 企业购活动（v2.15）：只统计 campaignSite = amazonBusiness 的活动。
+        # 「有没有开过企业购」看的是**已开启**的数量；暂停的单独记，方便前端区分
+        # 「从没开过」和「开过但关了」。
+        biz_enabled = [c for c in cids if site_by_cid.get(c) == _SITE_BUSINESS]
+        biz_paused = [
+            c for c in paused_cids.get(pk, set())
+            if site_by_cid.get(c) == _SITE_BUSINESS
+        ]
+        entry["business_count"] = len(biz_enabled)
+        entry["business_paused"] = len(biz_paused)
+        entry["business_campaigns"] = [
+            name_by_cid.get(c) or c for c in sorted(biz_enabled)
+        ][:3]
 
         if entry["enabled"]:
             entry["state"] = _ENABLED
@@ -307,5 +353,12 @@ def fetch_coverage(
             # 有多少个父体至少开着 1 条自动 / 手动广告（v2.11）
             "auto_enabled": sum(1 for v in coverage.values() if v["auto_count"] > 0),
             "manual_enabled": sum(1 for v in coverage.values() if v["manual_count"] > 0),
+            # 企业购覆盖（v2.15）：开了的 / 没开的（含只开过又暂停的）
+            "business_enabled": sum(
+                1 for v in coverage.values() if v.get("business_count", 0) > 0
+            ),
+            "business_none": sum(
+                1 for v in coverage.values() if v.get("business_count", 0) == 0
+            ),
         },
     }
