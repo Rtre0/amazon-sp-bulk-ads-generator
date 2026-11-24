@@ -1,18 +1,22 @@
 # -*- coding: utf-8 -*-
-"""v2.15 验收测试：广告活动站点（亚马逊 / 亚马逊企业购）。
+"""v2.15 验收测试：广告活动站点（亚马逊及其他网站 / 企业购 / Haul）。
 
-赛狐的 ``spCampaignInfo.campaignSite`` 决定活动投给谁：
-  - ``amazonAll``      亚马逊全站买家（默认）
+亚马逊后台的「站点」三选一，对应 ``spCampaignInfo.campaignSite``：
+  - ``amazonAll``      亚马逊及其他网站（站内 + 站外精选网站/App）
   - ``amazonBusiness`` 亚马逊企业购，只投 B2B 企业买家
+  - ``amazonHaul``     亚马逊 Haul 低价商城
 
-企业购活动在亚马逊侧只有「企业购」一个广告位，顶部 / 商品页 / 其余搜索页
-三个普通广告位必须留空，否则亚马逊会判为不适用广告位。这里锁住这条规则。
+广告位跟着站点走，这是亚马逊侧的硬规则：
+  - amazonAll      → 顶部 / 商品页 / 其余搜索页 三个普通广告位
+  - amazonBusiness → 只有「企业购」一个，三个普通广告位必须留空
+  - amazonHaul     → 一个都不提交（Haul 商城没有这些位置）
 
   1. 默认站点
   2. 全站站点：三个普通广告位照常提交，企业购广告位不提交
   3. 企业购站点：三个普通广告位必须为 None，企业购广告位生效
-  4. 企业购站点但没填溢价：不提交（None）
-  5. 站点值原样透传（归一化在接口层做，payload 层不猜）
+  4. Haul 站点：一个广告位都不提交
+  5. 企业购站点但没填溢价：不提交（None）
+  6. 站点值原样透传（归一化在接口层做，payload 层不猜）
 """
 import os
 import sys
@@ -82,21 +86,39 @@ check("其余搜索页被清空", c["placementRestOfSearch"] is None, str(c["pla
 check("0 溢价也要原样提交（企业购只有这一个广告位，0 是合法值）",
       build(campaign_site="amazonBusiness", placement_business="0")["placementSiteAmazonBusiness"] == "0")
 
-# ---------------------------------------------------------------- 4. 企业购没填
-print("\n[4] 企业购站点但没填溢价")
+# ---------------------------------------------------------------- 4. Haul
+print("\n[4] 亚马逊 Haul：一个广告位都不提交")
+c = build(campaign_site="amazonHaul", placement_top="50", placement_product_page="40",
+          placement_rest_of_search="20", placement_business="30")
+check("campaignSite = amazonHaul", c["campaignSite"] == "amazonHaul", c["campaignSite"])
+check("顶部被清空", c["placementTop"] is None, str(c["placementTop"]))
+check("商品页被清空", c["placementProductPage"] is None, str(c["placementProductPage"]))
+check("其余搜索页被清空", c["placementRestOfSearch"] is None, str(c["placementRestOfSearch"]))
+check("企业购广告位也不提交", c["placementSiteAmazonBusiness"] is None,
+      str(c["placementSiteAmazonBusiness"]))
+_haul_full = sf.build_auto_ad_payload("560591", "haul_probe", campaign_site="amazonHaul")
+check("Haul 不影响 4 组自动竞价",
+      _haul_full["spTargetInfo"]["queryHighRelMatchesBid"] == "25")
+check("Haul 不影响 targetingType",
+      _haul_full["spCampaignInfo"]["targetingType"] == "auto")
+
+# ---------------------------------------------------------------- 5. 企业购没填
+print("\n[5] 企业购站点但没填溢价")
 c = build(campaign_site="amazonBusiness")
 check("不提交企业购广告位", c["placementSiteAmazonBusiness"] is None,
       str(c["placementSiteAmazonBusiness"]))
 check("站点仍是企业购", c["campaignSite"] == "amazonBusiness", c["campaignSite"])
 
-# ---------------------------------------------------------------- 5. 透传
-print("\n[5] 站点值透传")
+# ---------------------------------------------------------------- 6. 透传
+print("\n[6] 站点值透传")
 check("amazonHaul 原样透传（不猜、不拦）",
       build(campaign_site="amazonHaul")["campaignSite"] == "amazonHaul")
 check("未知值原样透传（归一化由接口层负责）",
       build(campaign_site="__x__")["campaignSite"] == "__x__")
-check("amazonHaul 不当作企业购处理（广告位照常）",
-      build(campaign_site="amazonHaul", placement_top="50")["placementTop"] == "50")
+check("amazonHaul 清空普通广告位（Haul 商城没有这三个位置）",
+      build(campaign_site="amazonHaul", placement_top="50")["placementTop"] is None)
+check("未知站点按普通站点处理（广告位照常，不误清空）",
+      build(campaign_site="__x__", placement_top="50")["placementTop"] == "50")
 
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
