@@ -450,7 +450,8 @@
                   <strong class="text-rose-600">{{ adCoverageSummary.business_none || 0 }}</strong> 未开</span>
               </span>
               <span v-else-if="adCoverageError" class="ml-2 text-rose-500" :title="adCoverageError">
-                · 广告状态读取失败
+                · 广告状态读取失败<span v-if="adCoverageError.includes('登录')"
+                                       class="font-semibold text-rose-600">：赛狐登录已失效，请重新登录</span>
               </span>
               <span v-if="salesLocalSummary" class="ml-2 pl-2 border-l border-slate-200">
                 出单：<strong class="text-rose-600">零单 {{ salesLocalSummary.zero_qty }}</strong>
@@ -1723,11 +1724,17 @@
                 </button>
               </div>
               <div v-if="shopAccess && shopAccess.ok">
-                <div class="text-emerald-700">
+                <div v-if="!shopAccess.accessible.length && shopAccess.missing.length"
+                     class="text-rose-700 font-bold">
+                  ❌ 赛狐登录已失效（Cookie 过期）：{{ shopAccess.missing.length }} 个店铺一个都读不到。
+                  请用「＋ 添加账号」重新登录后再拉数据 —— 现在的广告状态、出单量都拿不到，会显示「—」。
+                </div>
+                <div v-else class="text-emerald-700">
                   可访问 {{ shopAccess.accessible.length }} 个店铺：
                   <span class="font-medium">{{ shopAccess.accessible.map(s => s.shop_name || s.shop_id).join('、') }}</span>
                 </div>
-                <div v-if="shopAccess.missing.length" class="mt-1.5 text-rose-700 font-semibold">
+                <div v-if="shopAccess.accessible.length && shopAccess.missing.length"
+                     class="mt-1.5 text-rose-700 font-semibold">
                   ⚠️ 本地库另有 {{ shopAccess.missing.length }} 个店铺不在此账号下（{{
                     shopAccess.missing.map(s => s.shop_name || s.shop_id).join('、')
                   }}），它们的数据拉不下来。若这些店铺属于另一个赛狐账号，请重新粘贴该账号窗口里的 Cookie。
