@@ -18,6 +18,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
 sys.stdout.reconfigure(encoding="utf-8")
 
+import core.ad_coverage as ac  # noqa: E402
 from core.ad_coverage import (  # noqa: E402
     build_coverage, campaign_state, campaign_type, ad_product_sku,
 )
@@ -110,7 +111,8 @@ for pk in PARENTS:
     check(f"{pk} 结构完整",
           set(entry) == {"enabled", "state", "campaigns", "paused_campaigns",
                          "enabled_campaign_ids",
-                         "auto_count", "manual_count", "other_count"},
+                         "auto_count", "manual_count", "other_count",
+                         "business_count", "business_paused", "business_campaigns"},
           str(sorted(entry)))
     check(f"{pk} 活动名最多 3 个", len(entry["campaigns"]) <= 3)
 
@@ -168,6 +170,48 @@ check("没有任何广告的父体计数为 0",
       cov["hua22"]["auto_count"] == 0 and cov["hua22"]["manual_count"] == 0)
 check("按活动名兜底也能分类", cov["hua226"]["auto_count"] == 1 and cov["hua226"]["manual_count"] == 0,
       f"auto={cov['hua226']['auto_count']} manual={cov['hua226']['manual_count']}")
+
+print("\n[11] 企业购活动统计（v2.15）")
+# campaignSite 三选一：amazonAll / amazonBusiness / amazonHaul
+# 企业购看的是「已开启的企业购活动数」，暂停的单独记，用来区分「从没开过」和「开过又关了」
+BIZ_CAMPAIGNS = [
+    {"campaignId": "b1", "campaignName": "hua001_自动_企业购", "state": "enabled",
+     "campaignSite": "amazonBusiness"},
+    {"campaignId": "b2", "campaignName": "hua001_手动_企业购", "state": "paused",
+     "campaignSite": "amazonBusiness"},
+    {"campaignId": "a1", "campaignName": "hua001_自动_全站", "state": "enabled",
+     "campaignSite": "amazonAll"},
+    {"campaignId": "h1", "campaignName": "hua001_自动_Haul", "state": "enabled",
+     "campaignSite": "amazonHaul"},
+]
+BIZ_PRODUCTS = [{"campaignId": c["campaignId"], "sku": "hua001"} for c in BIZ_CAMPAIGNS]
+cov_biz = build_coverage({"hua001": ["hua001-1"], "hua002": []}, BIZ_CAMPAIGNS, BIZ_PRODUCTS)
+
+check("已开启企业购活动计 1 条", cov_biz["hua001"]["business_count"] == 1,
+      str(cov_biz["hua001"]["business_count"]))
+check("暂停的企业购活动单独记", cov_biz["hua001"]["business_paused"] == 1,
+      str(cov_biz["hua001"]["business_paused"]))
+check("企业购活动名可展示", cov_biz["hua001"]["business_campaigns"] == ["hua001_自动_企业购"],
+      str(cov_biz["hua001"]["business_campaigns"]))
+check("全站 / Haul 不计入企业购", cov_biz["hua001"]["business_count"] == 1)
+check("自动广告计数不受站点影响（全站+企业购+Haul 都算自动）",
+      cov_biz["hua001"]["auto_count"] == 3, str(cov_biz["hua001"]["auto_count"]))
+check("没开过企业购的父体 business_count=0", cov_biz["hua002"]["business_count"] == 0)
+check("没开过企业购的父体 business_paused=0", cov_biz["hua002"]["business_paused"] == 0)
+check("字段缺失按全站处理（不计入企业购）",
+      build_coverage({"x": []}, [{"campaignId": "n1", "state": "enabled"}],
+                     [{"campaignId": "n1", "sku": "x"}])["x"]["business_count"] == 0)
+check("站点值大小写不敏感",
+      build_coverage({"y": []},
+                     [{"campaignId": "n2", "state": "enabled", "campaignSite": "AmazonBusiness"}],
+                     [{"campaignId": "n2", "sku": "y"}])["y"]["business_count"] == 1)
+check("同一企业购活动多个子体不重复计数",
+      build_coverage({"z": ["z1", "z2"]},
+                     [{"campaignId": "n3", "state": "enabled", "campaignSite": "amazonBusiness"}],
+                     [{"campaignId": "n3", "sku": "z1"},
+                      {"campaignId": "n3", "sku": "z2"}])["z"]["business_count"] == 1)
+check("campaign_site 读取函数", ac.campaign_site({"campaignSite": "amazonBusiness"}) == "amazonbusiness")
+check("campaign_site 缺字段返回空串", ac.campaign_site({}) == "")
 
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
