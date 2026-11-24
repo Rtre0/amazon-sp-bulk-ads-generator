@@ -295,20 +295,27 @@
         <section class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
           <h2 class="text-sm font-bold text-slate-800 mb-4 border-b border-slate-100 pb-2.5">投放与预算策略</h2>
 
-          <!-- 广告活动站点：决定这次创建的是「亚马逊」活动还是「亚马逊企业购」活动 -->
-          <div class="mb-4 flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
-            <span class="text-xs font-bold text-slate-700">广告活动站点</span>
-            <select v-model="settings.campaign_site"
-                    class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <option value="amazonAll">亚马逊（全站）</option>
-              <option value="amazonBusiness">亚马逊企业购（B2B）</option>
-            </select>
-            <span v-if="isBusinessSite"
-                  class="text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded px-2 py-0.5">
-              只投企业买家 · 广告位只有「企业购」
-            </span>
-            <span v-else class="text-[11px] text-slate-400">投给亚马逊全部买家</span>
-            <span class="text-[10px] text-slate-400">企业购仅部分站点开放（美/加/墨/德/英/法/意/西/印/日）</span>
+          <!-- 广告活动站点：亚马逊后台的「站点」三选一，决定这个活动投给谁 -->
+          <div class="mb-4 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="text-xs font-bold text-slate-700">广告活动站点</span>
+              <select v-model="settings.campaign_site"
+                      class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="amazonAll">亚马逊及其他网站</option>
+                <option value="amazonBusiness">亚马逊企业购</option>
+                <option value="amazonHaul">亚马逊 Haul</option>
+              </select>
+              <span v-if="isBusinessSite"
+                    class="text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded px-2 py-0.5">
+                只投企业买家 · 广告位只有「企业购」
+              </span>
+              <span v-else-if="isHaulSite"
+                    class="text-[11px] font-bold text-violet-800 bg-violet-100 border border-violet-300 rounded px-2 py-0.5">
+                只投 Haul 商城 · 不设广告位溢价
+              </span>
+              <span v-else class="text-[11px] text-slate-400">站内 + 站外精选网站 / App</span>
+            </div>
+            <p class="mt-1.5 text-[11px] text-slate-500 leading-relaxed">{{ siteDesc }}</p>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
@@ -326,9 +333,13 @@
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1.5">
-                广告位溢价 (%) · {{ isBusinessSite ? '企业购' : '统一默认' }}
+                广告位溢价 (%) · {{ isBusinessSite ? '企业购' : (isHaulSite ? '不适用' : '统一默认') }}
               </label>
-              <div :class="['grid gap-1.5', isBusinessSite ? 'grid-cols-1' : 'grid-cols-3']">
+              <div v-if="isHaulSite"
+                   class="text-[11px] text-slate-400 border border-dashed border-slate-300 rounded-lg px-2 py-2 text-center leading-snug">
+                Haul 商城不设广告位溢价
+              </div>
+              <div v-else :class="['grid gap-1.5', isBusinessSite ? 'grid-cols-1' : 'grid-cols-3']">
                 <div v-for="f in PLACE_FIELDS" :key="f.key">
                   <div class="text-[10px] text-slate-400 text-center mb-0.5">{{ f.label }}</div>
                   <input type="number" min="0" max="900" v-model.number="settings[f.key]" :title="f.title"
@@ -370,9 +381,10 @@
             </div>
             <div class="md:col-span-3 flex flex-wrap items-end gap-x-6 gap-y-2 pb-1">
               <label class="flex items-center gap-2 text-xs text-slate-600"
-                     :class="isBusinessSite ? 'opacity-50 cursor-default' : 'cursor-pointer'">
-                <input type="checkbox" v-model="settings.include_placement" :disabled="isBusinessSite" class="accent-blue-600 w-4 h-4" />
-                {{ isBusinessSite ? '企业购广告位溢价直接生效（不受此开关影响）' : '生成广告位加成行（顶部 / 其余搜索页 / 商品页）' }}
+                     :class="useNormalPlacements ? 'cursor-pointer' : 'opacity-50 cursor-default'">
+                <input type="checkbox" v-model="settings.include_placement" :disabled="!useNormalPlacements" class="accent-blue-600 w-4 h-4" />
+                {{ isBusinessSite ? '企业购广告位溢价直接生效（不受此开关影响）'
+                   : (isHaulSite ? 'Haul 不设广告位溢价' : '生成广告位加成行（顶部 / 其余搜索页 / 商品页）') }}
               </label>
               <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
                 <input type="checkbox" v-model="settings.include_targeting" class="accent-blue-600 w-4 h-4" />
@@ -477,12 +489,15 @@
                     :title="autoShopId ? '调用赛狐接口直接创建自动广告活动（不用再上传 Bulk 表）' : '接口创建需要先载入本地商品库（Excel 数据没有店铺 ID）'">
               {{ autoCreating ? '创建中…' : `⚡ 接口直接创建 (${selectedProducts.length})` }}
             </button>
-            <button @click="exportBulkExcel" :disabled="selectedProducts.length === 0 || exporting || isBusinessSite"
-                    :title="isBusinessSite
-                            ? '亚马逊 Bulk 表没有「广告活动站点」列，无法表达企业购活动；请用左边的「⚡ 接口直接创建」'
+            <button @click="exportBulkExcel" :disabled="selectedProducts.length === 0 || exporting || !useNormalPlacements"
+                    :title="!useNormalPlacements
+                            ? '亚马逊 Bulk 表没有「广告活动站点」列，无法表达企业购 / Haul 活动；请用左边的「⚡ 接口直接创建」'
                             : '导出亚马逊 Bulk Excel'"
                     class="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-              {{ exporting ? '生成中…' : (isBusinessSite ? 'Bulk 表不支持企业购' : `导出亚马逊 Bulk Excel (${selectedProducts.length})`) }}
+              {{ exporting ? '生成中…'
+                 : (!useNormalPlacements
+                    ? (isHaulSite ? 'Bulk 表不支持 Haul' : 'Bulk 表不支持企业购')
+                    : `导出亚马逊 Bulk Excel (${selectedProducts.length})`) }}
             </button>
           </div>
         </section>
@@ -2499,13 +2514,27 @@
           { key: 'placement_rest_pct', label: '其余', title: '其余搜索页 Placement Rest Of Search' },
           { key: 'placement_product_pct', label: '商品页', title: '商品页面 Placement Product Page' },
         ];
-        // 企业购活动只有「企业购」一个广告位，其余三个在亚马逊侧不适用
+        // 企业购活动只有「企业购」一个广告位，其余三个在亚马逊侧不适用；
+        // Haul 商城没有这三个位置，一个广告位溢价都不提交
         const PLACE_FIELDS_BUSINESS = [
           { key: 'placement_business_pct', label: '企业购', title: '企业购广告位 Placement Business（B2B 企业买家）' },
         ];
         const isBusinessSite = computed(() => settings.value.campaign_site === 'amazonBusiness');
-        const PLACE_FIELDS = computed(() =>
-          isBusinessSite.value ? PLACE_FIELDS_BUSINESS : PLACE_FIELDS_ALL);
+        const isHaulSite = computed(() => settings.value.campaign_site === 'amazonHaul');
+        // 企业购 / Haul 都不走三个普通广告位
+        const useNormalPlacements = computed(() => !(isBusinessSite.value || isHaulSite.value));
+        const PLACE_FIELDS = computed(() => {
+          if (isBusinessSite.value) return PLACE_FIELDS_BUSINESS;
+          if (isHaulSite.value) return [];
+          return PLACE_FIELDS_ALL;
+        });
+        // 亚马逊后台「站点」三个选项的原文说明，直接摆出来避免误解
+        const SITE_DESC = {
+          amazonAll: '广告在亚马逊站内展示（含亚马逊企业购平台），同时也会出现在亚马逊站外的精选网站和 App 中。',
+          amazonBusiness: '采用 B2B 方案提升销售额，独家触达亚马逊企业购平台上的企业采购客户。',
+          amazonHaul: '专注于触达在亚马逊 Haul 上寻找低价普通品牌商品的顾客。',
+        };
+        const siteDesc = computed(() => SITE_DESC[settings.value.campaign_site] || SITE_DESC.amazonAll);
         const OVERRIDE_KEYS = [...BID_FIELDS, ...PLACE_FIELDS_ALL, ...PLACE_FIELDS_BUSINESS]
           .map(f => f.key);
 
@@ -4442,7 +4471,8 @@
           fileName, loading, loadingText, exporting, dragging, error, headerRow, resolvedCols,
           handleFileUpload, onDrop, onShopChange, toggleSelectFiltered, recalculateBudgets, exportBulkExcel,
           /* 单个父体竞价 / 溢价覆盖（v2.10） */
-          BID_FIELDS, PLACE_FIELDS, isBusinessSite, bidEditorOpen, isBidOverridden, bidOverrideCount,
+          BID_FIELDS, PLACE_FIELDS, isBusinessSite, isHaulSite, useNormalPlacements, siteDesc,
+          bidEditorOpen, isBidOverridden, bidOverrideCount,
           setBidOverride, clearBidOverrides, copyBidToSelected, toggleBidEditor, bidEditorTitle,
           selectedCount,
           autoCreating, autoCreateMsg, autoShopId, createAutoViaApi,
