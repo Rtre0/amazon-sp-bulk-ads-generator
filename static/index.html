@@ -445,6 +445,9 @@
                 / <strong class="text-slate-500">未开 {{ adCoverageSummary.none + adCoverageSummary.paused }}</strong>
                 <span v-if="adCoverageSummary.paused" class="text-slate-400">（其中已暂停 {{ adCoverageSummary.paused }}）</span>
                 <span class="text-slate-400"> · 自动 {{ adCoverageSummary.auto_enabled || 0 }} / 手动 {{ adCoverageSummary.manual_enabled || 0 }}</span>
+                <span class="text-slate-400"> · 企业购
+                  <strong class="text-amber-600">{{ adCoverageSummary.business_enabled || 0 }}</strong> 已开 /
+                  <strong class="text-rose-600">{{ adCoverageSummary.business_none || 0 }}</strong> 未开</span>
               </span>
               <span v-else-if="adCoverageError" class="ml-2 text-rose-500" :title="adCoverageError">
                 · 广告状态读取失败
@@ -574,7 +577,7 @@
         <!-- 商品表 -->
         <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs min-w-[1180px]">
+            <table class="w-full text-left text-xs min-w-[1320px]">
               <thead class="bg-slate-100 text-slate-600 uppercase border-b border-slate-200">
                 <tr>
                   <th class="p-3 w-12 text-center">
@@ -609,7 +612,20 @@
                       @click="toggleSort('manual_count')" title="该父体当前已开启的手动广告活动数（暂停 / 归档不算）">
                     手动广告 <span class="ml-1 text-[10px]" :class="sortArrowClass('manual_count')">{{ sortIcon('manual_count') }}</span>
                   </th>
-                  <th class="p-3">清洗后品名（核心首词中文 · 可编辑）</th>
+                  <th class="p-3 text-center whitespace-nowrap cursor-pointer select-none hover:text-blue-600"
+                      @click="toggleSort('business_count')"
+                      title="该父体当前已开启的「亚马逊企业购」活动数（站点=亚马逊企业购；暂停 / 归档不算）">
+                    企业购广告 <span class="ml-1 text-[10px]" :class="sortArrowClass('business_count')">{{ sortIcon('business_count') }}</span>
+                    <div class="mt-1 flex justify-center" @click.stop>
+                      <select v-model="bizFilter"
+                              class="text-[10px] font-normal border border-slate-300 rounded px-1 py-0.5 bg-white text-slate-600 focus:outline-none">
+                        <option value="">全部</option>
+                        <option value="none">只看未开</option>
+                        <option value="enabled">只看已开</option>
+                      </select>
+                    </div>
+                  </th>
+                  <th class="p-3 min-w-[180px]">清洗后品名（核心首词中文 · 可编辑）</th>
                   <th class="p-3 text-center cursor-pointer select-none whitespace-nowrap hover:text-blue-600"
                       @click="toggleSort('child_count')" title="点击按子体数排序">
                     子体数 <span class="ml-1 text-[10px]" :class="sortArrowClass('child_count')">{{ sortIcon('child_count') }}</span>
@@ -711,6 +727,22 @@
                       {{ adCountOf(item, 'manual_count') }}
                     </span>
                     <span v-else class="text-[11px] text-slate-400">0</span>
+                  </td>
+                  <!-- 企业购广告：有没有开「站点=亚马逊企业购」的活动。目的是筛出没开的去补开 -->
+                  <td class="p-3 text-center" :title="bizTitle(item)">
+                    <span v-if="adStateOf(item) === null" class="text-[11px] text-slate-400" title="尚未读取广告状态">—</span>
+                    <span v-else-if="adCountOf(item, 'business_count') > 0"
+                          class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-300">
+                      {{ adCountOf(item, 'business_count') }}
+                    </span>
+                    <span v-else-if="bizPausedOf(item) > 0"
+                          class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-slate-50 text-slate-400 border border-slate-200 cursor-help"
+                          title="企业购活动开过，但现在是暂停状态">
+                      暂停{{ bizPausedOf(item) }}
+                    </span>
+                    <span v-else
+                          class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 cursor-help"
+                          title="还没有开启中的亚马逊企业购活动">未开</span>
                   </td>
                   <td class="p-3">
                     <div class="flex items-center gap-1.5">
@@ -1985,6 +2017,8 @@
         const adCoverageMeta = ref({});
         // 广告状态筛选：'' 全部 / 'unoffered' 只看未开（含已暂停、未知）/ 'enabled' 只看开启
         const adFilter = ref('');
+        // 企业购筛选（v2.15）：'' 全部 / 'none' 只看未开 / 'enabled' 只看已开
+        const bizFilter = ref('');
 
         /* ============ 出单量 / 历史广告花费（v2.14） ============ */
         // salesMetrics: {店铺名: {父SKU: {qty, orders, ad_cost, ad_clicks, ad_sales, sessions}}}
@@ -2163,9 +2197,30 @@
             `自动 ${st.auto_count || 0} 条`,
             `手动 ${st.manual_count || 0} 条`,
           ];
+          if (st.business_count) parts.push(`企业购 ${st.business_count} 条`);
           if (st.other_count) parts.push(`类型不明 ${st.other_count} 条`);
           if ((st.campaigns || []).length) {
             parts.push('已开启：' + st.campaigns.join(' / '));
+          }
+          return parts.join('　');
+        };
+
+        /* ============ 企业购广告覆盖（v2.15） ============ */
+        // 暂停的企业购活动数：区分「从没开过」和「开过又关了」
+        const bizPausedOf = (item) => {
+          const st = adStateOf(item);
+          if (st === null) return 0;
+          const n = Number(st.business_paused);
+          return Number.isFinite(n) ? n : 0;
+        };
+
+        const bizTitle = (item) => {
+          const st = adStateOf(item);
+          if (st === null) return '尚未读取广告状态，点表头 ↻ 重试';
+          const parts = [`已开启的企业购活动 ${st.business_count || 0} 条`];
+          if (st.business_paused) parts.push(`另有 ${st.business_paused} 条已暂停`);
+          if ((st.business_campaigns || []).length) {
+            parts.push('：' + st.business_campaigns.join(' / '));
           }
           return parts.join('　');
         };
@@ -2381,8 +2436,8 @@
           } else {
             sortKey.value = key;
             // 数值型（价格 / 数量 / 花费）默认从大到小，文本与状态默认升序
-            sortDir.value = ['avg_price', 'auto_count', 'manual_count', 'child_count',
-                             'median_ratio', 'sales_qty', 'ad_cost_hist'].includes(key)
+            sortDir.value = ['avg_price', 'auto_count', 'manual_count', 'business_count',
+                             'child_count', 'median_ratio', 'sales_qty', 'ad_cost_hist'].includes(key)
               ? 'desc' : 'asc';
           }
         };
@@ -2407,7 +2462,8 @@
           switch (key) {
             case 'ad_state': return adStateRank(item);
             case 'auto_count':
-            case 'manual_count': return adCountOf(item, key) ?? -1;
+            case 'manual_count':
+            case 'business_count': return adCountOf(item, key) ?? -1;
             case 'child_count': return Number(item.child_count || 0);
             case 'avg_price': return Number(item.avg_price || 0);
             case 'median_ratio': return Number(item.median_ratio || 0);
@@ -2440,6 +2496,15 @@
             list = list.filter(p => !(adStateOf(p) || {}).enabled);
           } else if (adFilter.value === 'enabled') {
             list = list.filter(p => !!(adStateOf(p) || {}).enabled);
+          }
+          // 企业购筛选：只看未开（没有任何已开启的企业购活动）/ 只看已开
+          if (bizFilter.value) {
+            list = list.filter(p => {
+              const st = adStateOf(p);
+              if (st === null) return false;
+              const n = Number(st.business_count || 0);
+              return bizFilter.value === 'none' ? n === 0 : n > 0;
+            });
           }
           // 只看 0 单 / 只看有单：配合「历史广告花费」降序就是「烧钱无单」排行榜
           // 只看有取消单：订单被买家取消，销量算 0，用来核对「明明出过单」的情况
@@ -4465,7 +4530,7 @@
           selectedProducts, assignedTotal, isAllFilteredSelected, skuSearchKeyword,
           settings, budgetMode, singleBudgetInput, totalPoolBudgetInput,
           sortKey, sortDir, toggleSort, sortIcon, sortArrowClass,
-          adCountOf, adCountTitle,
+          adCountOf, adCountTitle, bizPausedOf, bizTitle,
           imgErrors,
           refreshingNames, refreshNameMatching, isNameManuallyEdited,
           fileName, loading, loadingText, exporting, dragging, error, headerRow, resolvedCols,
@@ -4476,7 +4541,7 @@
           setBidOverride, clearBidOverrides, copyBidToSelected, toggleBidEditor, bidEditorTitle,
           selectedCount,
           autoCreating, autoCreateMsg, autoShopId, createAutoViaApi,
-          adCoverage, adCoverageMeta, adFilter, adCoverageLoading,
+          adCoverage, adCoverageMeta, adFilter, bizFilter, adCoverageLoading,
           adCoverageError, adCoverageSummary, adStateOf, loadAdCoverage, refreshAdCoverage,
           /* 移动到广告组合（v2.14） */
           pfOpen, pfList, pfSelected, pfLoading, pfMoving, pfError, pfMsg, pfMsgType,
