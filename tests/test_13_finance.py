@@ -95,8 +95,12 @@ zero = fin.compute_row({"gross_sales": 0, "net_proceeds": 100}, rate=0.05)
 check("销售额为 0 时利润率给 None（不是除零崩）", zero["profit_rate"] is None)
 check("没传公式时税基为 None", zero["tax_base"] is None)
 norate = fin.compute_row({"gross_sales": 100, "net_proceeds": 100})
-check("没有汇率时回款折算为 0", norate["net_rmb"] == 0.0)
+check("没有汇率时回款折算给 None（不是 0，否则像真的没回款）", norate["net_rmb"] is None)
+check("没有汇率时净利润也是 None", norate["profit_rmb"] is None)
+check("没有汇率时利润率也是 None", norate["profit_rate"] is None)
 check("没有汇率时 exchange_rate 为 None", norate["exchange_rate"] is None)
+_total = fin.summarize([dict(norate, sync_status="ok")])
+check("合计里人民币口径也是 None", _total["net_rmb"] is None and _total["gross_rmb"] is None)
 
 # ---------------------------------------------------------------- 3. 幂等
 print("\n[3] 幂等：同步不覆盖手动成本")
