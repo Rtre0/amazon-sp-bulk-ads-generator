@@ -38,6 +38,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
 from typing import Any, Dict, List, Optional
 
@@ -57,13 +58,15 @@ from core import sellfox_client as sf
 from core import sync_service
 from core import scheduler
 from core import shop_daily
+from core import finance
+from core import finance_sync
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.16.1"
+__version__ = "2.17.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -1981,6 +1984,254 @@ def rematch_names(payload: RematchRequest):
         "miss_count": len(miss_skus),
         "dict_total": len(noun_matcher.dictionary),
     }
+
+
+# ===========================================================================
+# v2.17 财务核算与利润统计
+# ===========================================================================
+class FinanceCostRequest(BaseModel):
+    """行内编辑保存。只传要改的字段，没传的不动。"""
+
+    shop_id: str
+    period_type: str = "month"
+    period_key: str
+    purchase_cost: Optional[float] = None
+    shipping_cost: Optional[float] = None
+    other_cost: Optional[float] = None
+    remark: Optional[str] = None
+    exchange_rate: Optional[float] = None
+
+
+class FinanceRateRequest(BaseModel):
+    period_type: str = "month"
+    period_key: str
+    currency: str = "JPY"
+    rate: float
+    apply_all: bool = True
+    shop_ids: Optional[List[str]] = None
+
+
+class FinanceSyncRequest(BaseModel):
+    period_type: str = "month"
+    period_key: str
+    shop_ids: Optional[List[str]] = None
+
+
+class FinanceTaxFormulaRequest(BaseModel):
+    marketplace: str = "default"
+    expression: str
+    name: str = ""
+    note: str = ""
+
+
+#: 后台同步任务状态：{batch_id: {...}}。进程内即可，重启后从 finance_sync_log 查历史。
+_FIN_SYNC_JOBS: Dict[str, Dict[str, Any]] = {}
+_FIN_SYNC_LOCK = threading.Lock()
+
+
+def _check_period(period_type: str, period_key: str) -> None:
+    if period_type not in finance.PERIOD_TYPES:
+        raise HTTPException(400, f"period_type 只能是 month / settlement：{period_type}")
+    if not (period_key or "").strip():
+        raise HTTPException(400, "缺少 period_key")
+    if period_type == finance.PERIOD_SETTLEMENT:
+        start, end = finance.parse_settlement_key(period_key)
+        if not start:
+            raise HTTPException(400, "结算周期的 period_key 应为 2026-11-17_2026-12-01")
+
+
+@app.get("/api/finance/periods")
+def finance_periods(period_type: str = "month"):
+    """周期下拉：自然月 / 结算周期（起止日 + 涉及店铺数 + 结算 ID）。"""
+    if period_type not in finance.PERIOD_TYPES:
+        raise HTTPException(400, "period_type 只能是 month / settlement")
+    return {"ok": True, "period_type": period_type,
+            "periods": finance.list_periods(period_type)}
+
+
+@app.get("/api/finance/rows")
+def finance_rows(period_type: str = "month", period_key: str = "",
+                 shop_ids: str = ""):
+    """核算主表 + 合计 + KPI。"""
+    _check_period(period_type, period_key)
+    ids = [x.strip() for x in (shop_ids or "").split(",") if x.strip()]
+    rows = finance.list_rows(period_type, period_key, ids)
+    start, end = (period_key, finance._month_end(period_key)) \
+        if period_type == finance.PERIOD_MONTH else finance.parse_settlement_key(period_key)
+    rate = finance.get_rate(period_type, period_key,
+                            rows[0].get("currency") if rows else "JPY")
+    return {
+        "ok": True,
+        "period_type": period_type,
+        "period_key": period_key,
+        "period": {"start": start, "end": end},
+        "rate": rate,
+        "rows": rows,
+        "total": finance.summarize(rows),
+        "tax_formula": finance.get_tax_formula(
+            rows[0].get("marketplace") if rows else "")[0],
+    }
+
+
+@app.post("/api/finance/costs")
+def finance_save_costs(req: FinanceCostRequest):
+    """行内编辑保存（失焦即存）。返回重算后的整行，前端直接替换。"""
+    _check_period(req.period_type, req.period_key)
+    values = req.dict(exclude_none=True)
+    for key in ("shop_id", "period_type", "period_key"):
+        values.pop(key, None)
+    if not values:
+        raise HTTPException(400, "没有要保存的字段")
+    row = finance.update_costs(req.shop_id, req.period_type, req.period_key, values)
+    if row is None:
+        raise HTTPException(404, "该店铺在该周期还没有数据，请先同步")
+    return {"ok": True, "row": row}
+
+
+@app.post("/api/finance/rate")
+def finance_save_rate(req: FinanceRateRequest):
+    """设置周期汇率；apply_all=True 时刷到该周期所有行。"""
+    _check_period(req.period_type, req.period_key)
+    if req.rate is None or req.rate <= 0:
+        raise HTTPException(400, "汇率必须大于 0")
+    n = finance.set_rate(req.period_type, req.period_key, req.currency,
+                         float(req.rate), apply_all=req.apply_all,
+                         shop_ids=req.shop_ids)
+    return {"ok": True, "updated": n, "rate": req.rate}
+
+
+@app.post("/api/finance/sync")
+def finance_sync_start(req: FinanceSyncRequest):
+    """一键批量同步。后台跑，立刻返回 batch_id，用 /api/finance/sync/{id} 查进度。"""
+    _check_period(req.period_type, req.period_key)
+    batch_id = uuid.uuid4().hex[:12]
+    with _FIN_SYNC_LOCK:
+        _FIN_SYNC_JOBS[batch_id] = {
+            "batch_id": batch_id, "status": "running",
+            "period_type": req.period_type, "period_key": req.period_key,
+            "total": 0, "done": 0, "ok": 0, "failed": 0,
+            "results": [], "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        }
+
+    def _run() -> None:
+        try:
+            out = finance_sync.sync_period(req.period_type, req.period_key,
+                                           req.shop_ids, batch_id=batch_id)
+            with _FIN_SYNC_LOCK:
+                _FIN_SYNC_JOBS[batch_id].update({
+                    "status": "done", "total": out["total"], "done": out["total"],
+                    "ok": out["ok"], "failed": out["failed"],
+                    "results": out["results"],
+                })
+        except Exception as exc:  # noqa: BLE001 - 后台任务不能把异常抛给 HTTP
+            with _FIN_SYNC_LOCK:
+                _FIN_SYNC_JOBS[batch_id].update({"status": "failed",
+                                                 "error": str(exc)[:300]})
+
+    threading.Thread(target=_run, daemon=True).start()
+    return {"ok": True, "batch_id": batch_id}
+
+
+@app.get("/api/finance/sync/{batch_id}")
+def finance_sync_status(batch_id: str):
+    """查同步进度：内存里有就用内存，进程重启过就查日志表。"""
+    with _FIN_SYNC_LOCK:
+        job = _FIN_SYNC_JOBS.get(batch_id)
+        if job:
+            return {"ok": True, **job}
+    logged = finance_sync.latest_batch_status(batch_id)
+    if logged["items"]:
+        return {"ok": True, "batch_id": batch_id, "status": "done",
+                "from_log": True, **logged}
+    raise HTTPException(404, "找不到该批次")
+
+
+@app.post("/api/finance/sync/retry")
+def finance_sync_retry(req: FinanceSyncRequest):
+    """单店重试（同步接口的子集，前端在失败行上点「重试」）。"""
+    _check_period(req.period_type, req.period_key)
+    if not req.shop_ids:
+        raise HTTPException(400, "请指定要重试的店铺")
+    out = finance_sync.sync_period(req.period_type, req.period_key, req.shop_ids)
+    return {"ok": out["ok"] > 0, **out}
+
+
+@app.get("/api/finance/tax-formula")
+def finance_get_tax_formula(marketplace: str = ""):
+    """读税局口径。给了 marketplace 就优先返回该站点的配置。"""
+    expr, name = finance.get_tax_formula(marketplace)
+    return {"ok": True, "marketplace": marketplace or "default",
+            "expression": expr, "name": name,
+            "fields": list(finance.FORMULA_FIELDS)}
+
+
+@app.post("/api/finance/tax-formula")
+def finance_save_tax_formula(req: FinanceTaxFormulaRequest):
+    """保存税局口径。表达式非法（字段不认识）直接 400，不会存进去。"""
+    try:
+        finance.save_tax_formula(req.marketplace, req.expression, req.name, req.note)
+    except finance.FormulaError as exc:
+        raise HTTPException(400, f"表达式不合法：{exc}")
+    return {"ok": True}
+
+
+@app.get("/api/finance/details")
+def finance_details(shop_id: str, period_type: str = "month", period_key: str = ""):
+    """单店明细：钱是怎么构成的（收入/佣金/广告费/税金逐项）。"""
+    _check_period(period_type, period_key)
+    return {"ok": True, "shop_id": shop_id,
+            "items": finance.get_details(shop_id, period_type, period_key)}
+
+
+@app.get("/api/finance/export")
+def finance_export(period_type: str = "month", period_key: str = "",
+                   shop_ids: str = ""):
+    """导出当前视图为 CSV（带 BOM，Excel 直接打开不乱码）。"""
+    _check_period(period_type, period_key)
+    ids = [x.strip() for x in (shop_ids or "").split(",") if x.strip()]
+    rows = finance.list_rows(period_type, period_key, ids)
+    total = finance.summarize(rows)
+
+    header = ["店铺", "币种", "周期起", "周期止", "结算ID", "销售额", "退款", "支出合计",
+              "平台佣金", "广告费", "其他杂费", "税金", "净回款", "汇率",
+              "回款(RMB)", "采购成本", "运费", "其他线下", "净利润(RMB)", "利润率",
+              "税局申报额", "卖货起", "卖货止", "备注", "同步状态"]
+    lines = [",".join(header)]
+    for r in rows:
+        lines.append(",".join(_csv_cell(x) for x in (
+            r.get("shop_name"), r.get("currency"), r.get("period_start"),
+            r.get("period_end"), r.get("settlement_id"), r.get("gross_sales"),
+            r.get("refunds"), r.get("expense_total"), r.get("selling_fees"),
+            r.get("ad_spend"), r.get("other_fees"), r.get("tax_amount"),
+            r.get("net_proceeds"), r.get("exchange_rate"), r.get("net_rmb"),
+            r.get("purchase_cost"), r.get("shipping_cost"), r.get("other_cost"),
+            r.get("profit_rmb"),
+            f"{float(r['profit_rate']) * 100:.2f}%" if r.get("profit_rate") is not None else "",
+            r.get("tax_base"), r.get("sale_date_start"), r.get("sale_date_end"),
+            r.get("remark"), r.get("sync_status"),
+        )))
+    lines.append(",".join(_csv_cell(x) for x in (
+        "合计", "", "", "", "", total["gross_sales"], total["refunds"],
+        total["expense_total"], "", "", "", total["tax_base"], total["net_proceeds"],
+        "", total["net_rmb"], "", "", "", total["profit_rmb"],
+        f"{float(total['profit_rate']) * 100:.2f}%" if total.get("profit_rate") else "",
+        total["tax_base"], "", "", "", "",
+    )))
+    body = "\r\n".join(lines) + "\r\n"
+    filename = f"finance_{period_type}_{period_key}.csv".replace(" ", "")
+    return Response(
+        content=body.encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _csv_cell(val: Any) -> str:
+    """CSV 单元格：含逗号/引号/换行时加引号。"""
+    s = "" if val is None else str(val)
+    if any(c in s for c in (",", '"', "\n", "\r")):
+        return '"' + s.replace('"', '""') + '"'
+    return s
 
 
 # ===========================================================================
