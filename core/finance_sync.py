@@ -92,10 +92,13 @@ def _group_body(start: str, end: str, shop_ids: List[str], page: int) -> Dict[st
 
 
 def fetch_settlement_groups(shop_id: str, start: str, end: str) -> List[Dict[str, Any]]:
-    """拉某店铺在 [start, end] 内**开始**的结算周期（一行一个结算）。"""
+    """拉某店铺在 [start, end] 内**开始**的结算周期（一行一个结算）。
+
+    ``shop_id`` 传空串 = 当前账号能访问的全部店铺（下拉选项用）。
+    """
     rows: List[Dict[str, Any]] = []
     for page in range(1, _MAX_PAGES + 1):
-        body = _group_body(start, end, [shop_id], page)
+        body = _group_body(start, end, [shop_id] if shop_id else [], page)
         resp = sf.post_json("settlementSummary/selectGroupPage", body,
                             base=SF_BASE, timeout=120)
         data = resp.get("data") or {}
@@ -110,6 +113,34 @@ def fetch_settlement_groups(shop_id: str, start: str, end: str) -> List[Dict[str
             break
         time.sleep(0.2)
     return rows
+
+
+def fetch_available_periods(start: str, end: str) -> List[Dict[str, Any]]:
+    """当前账号在 [start, end] 内**可选**的结算周期（去重后的起止日）。
+
+    下拉框不能只列库里已有的周期 —— 第一次用的时候库是空的，会变成
+    「没有周期可选 → 无法同步 → 永远没有周期」的死循环。
+    """
+    rows = fetch_settlement_groups("", start, end)
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        s = _day(r.get("groupStartStr"))
+        e = _day(r.get("groupEndStr"))
+        if not s or not e:
+            continue  # 还没结算完的周期（end 为空）不给选
+        key = finance.settlement_period_key(s, e)
+        b = buckets.setdefault(key, {"period_key": key, "start": s, "end": e,
+                                     "shops": 0, "settlement_ids": []})
+        b["shops"] += 1
+        sid = str(r.get("settlementId") or "")
+        if sid and sid not in b["settlement_ids"]:
+            b["settlement_ids"].append(sid)
+    out = list(buckets.values())
+    for b in out:
+        b["label"] = f"{b['start']} ~ {b['end']}"
+        b["settlement_id"] = " / ".join(b["settlement_ids"][:3])
+        b.pop("settlement_ids", None)
+    return sorted(out, key=lambda x: x["start"], reverse=True)
 
 
 def fetch_settlement_details(shop_id: str, start: str, end: str,
@@ -323,10 +354,20 @@ def sync_shop_period(shop: Dict[str, Any], period_type: str, period_key: str
                   and _day(g.get("groupEndStr")) == end]
 
     if not picked:
+        # 分清「这家店压根没数据」和「这家店的结算周期不是这一段」——
+        # 后者不是错误（每家店的结算日不一样），标成红色失败会让人以为坏了。
+        if groups:
+            msg = (f"该店铺的结算周期不是这一段（区间内有 {len(groups)} 个周期），"
+                   f"请选它自己的周期")
+            finance.mark_status(shop_id, period_type, period_key, "skipped",
+                                msg, shop_name)
+            _log(shop, period_type, period_key, "skipped", msg, started)
+            return {"ok": False, "skipped": True, "error": msg}
         msg = "赛狐没有该周期的结算数据（可能还没结算，或该店铺不在当前账号下）"
-        finance.mark_failed(shop_id, period_type, period_key, msg, shop_name)
-        _log(shop, period_type, period_key, "failed", msg, started)
-        return {"ok": False, "error": msg}
+        finance.mark_status(shop_id, period_type, period_key, "no_data",
+                            msg, shop_name)
+        _log(shop, period_type, period_key, "no_data", msg, started)
+        return {"ok": False, "no_data": True, "error": msg}
 
     values = _row_values(picked)
 
@@ -406,13 +447,18 @@ def sync_period(period_type: str, period_key: str,
         time.sleep(0.3)  # 赛狐对并发敏感，串行 + 间隔
 
     ok = sum(1 for r in results if r.get("ok"))
+    skipped = sum(1 for r in results if r.get("skipped"))
+    no_data = sum(1 for r in results if r.get("no_data"))
     return {
         "batch_id": batch,
         "period_type": period_type,
         "period_key": period_key,
         "total": len(results),
         "ok": ok,
-        "failed": len(results) - ok,
+        # 只有真报错才算 failed；「周期对不上」和「没数据」单独计数
+        "failed": len(results) - ok - skipped - no_data,
+        "skipped": skipped,
+        "no_data": no_data,
         "results": results,
     }
 
