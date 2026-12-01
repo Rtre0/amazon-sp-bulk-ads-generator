@@ -1,7 +1,8 @@
-# 财务核算与利润统计 · 设计说明（Step 1）
+# 财务核算与利润统计 · 设计说明
 
-> 版本：v1 草案 · 2026-12-01
-> 状态：**待确认**。确认后才进入 Step 2（后端抓取服务）。
+> 版本：v1.1 · 2026-12-01
+> 状态：**Step 1 / Step 2 已完成**（表结构、接口、抓取服务、63 项测试）。
+> Step 3（前端页面）待开工。
 
 ---
 
@@ -14,27 +15,60 @@
 赛狐有一个独立的财务子应用（`/finance/web/transition.html`），里面「结算中心」的
 数据来自亚马逊结算报告（Settlement Report），字段已经包含我们要的全部内容。
 
-已定位到的接口族（普通 web 网关 `https://www.sellfox.com/api/...`）：
+已定位到的接口族（**实测可用，code=0 有数据**）：
 
-| 用途 | 接口 |
+网关：`https://www.sellfox.com/api/gw/sellfox/sellfox-fin-amazon/sellfox/`
+
+| 用途 | 接口 | 关键字段 |
+| --- | --- | --- |
+| 结算看板（顶部卡片） | `settlement/getSettlementBoard` | `totalSettlement` / `finishSettlement` / `unfinishedSettlement` |
+| **结算汇总（主数据源）** | `settlementSummary/selectGroupPage` | 见下表 |
+| 汇总合计 | `settlementSummary/selectGroupPageSum` | 同上 |
+| **结算明细（逐笔）** | `settlementDetail/selectSettlementDetailPage` | `orderId` / `transactionType` / `amountType` / `amount` |
+| 打款列表 | `settlement/selectSettlementTransferPage` | `transferAmount` / `accountIncome` |
+
+`selectGroupPage` 一行 = 一个店铺的一个结算周期，字段正好对上亚马逊后台：
+
+| 赛狐字段 | 亚马逊后台对应 | 说明 |
+| --- | --- | --- |
+| `accountIncome` | 销售额 | 账户收入 |
+| `accountRefund` | 退款 | 负数 |
+| `accountExpenditure` | 支出 | 负数（佣金 + 广告 + 杂费） |
+| `accountNetIncome` | **净收入** | 本周期净额 |
+| `beginningBalance` | 期初余额 | |
+| `transferAmount` / `arrivalAmount` | 转账金额 | |
+| `settlementId` | Settlement ID | |
+| `groupStartStr` / `groupEndStr` | 结算周期 | `2026/11/03 15:09:58` |
+| `processingStatusStr` | 已结算 / 未结算 | |
+| `fundTransferStatusStr` | 转账成功 | |
+| `accountTypeStr` | 标准订单 | |
+| `storeName` / `currency` / `marketplaceName` | 店铺 / 币种 / 站点 | |
+
+`selectSettlementDetailPage` 一行 = 一笔费用，**带 `orderId`**，所以能反查卖货日期：
+
+| 字段 | 例子 |
 | --- | --- |
-| 结算周期下拉（Settlement ID + 起止日期） | `POST /api/settlementSummary/selectSettlementIntervalPage.json` |
-| 结算汇总（按店铺分组，含佣金/退款/回款） | `POST /api/settlementSummary/selectGroupPage.json` |
-| 汇总合计 | `POST /api/settlementSummary/selectGroupPageSum.json` |
-| 结算明细（单条结算的逐笔流水） | `POST /api/settlementDetail/selectSettlementDetailPage.json` |
-| 导出 | `POST /api/settlementSummary/export.json` |
+| `orderId` | `250-1901559-3657433` |
+| `transactionType` | `Order` / `Refund` / `ServiceFee` |
+| `amountType` + `amountDescription` | `ItemPrice/Principal`、`ItemPrice/Tax`、`ItemFees/Commission`、`Points/PointsGranted`、`ServiceFee/Cost of Advertising` |
+| `amount` | `-359.0` |
+| `postedDateTimeStr` | `2026-11-26 05:02:39`（结算时间，**不是**下单时间） |
+| `msku` / `quantityPurchased` | |
 
-已从赛狐前端 bundle 里确认存在的字段名（说明数据口径够用）：
+请求体（实测通过，缺一个字段就 `code=-1`）：
 
+```json
+{"shopIds": [], "marketplaceIds": [], "currency": "", "status": "",
+ "accountTypes": [], "timeType": "settlementStartTime",
+ "startTime": "2026-10-01", "endTime": "2026-12-01",
+ "fundTransferStatus": [], "arrivalStatus": [], "processingStatus": "",
+ "searchContents": [], "searchType": "settlementIds", "searchMode": "exact",
+ "negative": false, "orderBy": null, "desc": true,
+ "pageNo": 1, "pageSize": 20, "isSite": false}
 ```
-grossSalesAmount      总销售额        refundAmount        退款额
-totalIncomeAmount     收入合计        netIncomeAmount     净收入
-settlementAmount      结算金额        transferAmount      实际打款（振込）
-reserveAmount         留存金额        taxAmount           税金
-otherFeeAmount        其它杂费        settlementId        结算 ID
-settlementStartTime   周期起          settlementEndTime   周期止
-settlementCycle       结算周期
-```
+
+> 之前扒到的 `settlementSummary/selectGroupPage.json`（无 `.json` 后缀那批）是**旧版接口**，
+> 参数校验直接报错，别用。
 
 **为什么不用别的源：**
 
@@ -349,13 +383,46 @@ KPI 卡片四项 = 当前筛选行的求和（利润率用「总净利润 / 总�
 
 | | 按自然月 | 按结算周期 |
 | --- | --- | --- |
-| 时间选择器 | `YYYY-MM` | 下拉：`2026-10-01 ~ 2026-11-30（Settlement 12345678901）` |
+| 时间选择器 | `YYYY-MM` | 下拉：`2026-11-17 ~ 2026-12-01（Settlement 12495044923）` |
 | 数据来源 | 结算周期**结束日**落在该月内的记录汇总 | 单条结算记录 |
 | 优点 | 和财务做账月份对齐 | 和亚马逊打款一一对应，能对账 |
 | 缺点 | 结算周期跨月，归集有偏差 | 一个周期可能跨两个月 |
 
 自然月是「把该月内结束的结算周期加总」，不按天数分摊（分摊会让数字和亚马逊后台
 对不上，反而更难解释）。
+
+### 6.1 结算周期 → 卖货日期（算账必需）
+
+一个结算周期（如 `2026/11/17 ~ 2026/12/01`）里结算的钱，对应的**下单日期是更早的**。
+亚马逊后台只给结算周期，不给「这批钱是哪几天卖出来的」，所以要做一次反查：
+
+```
+结算明细 transactionType ∈ {Order, Refund}  →  取出 distinct orderId
+        ↓  订单接口 searchType=amazonOrderId + searchContent=<单个订单号>
+        下单日期 purchaseDate
+        ↓
+卖货日期范围 = min(下单日期) ~ max(下单日期)
+```
+
+实测：`250-1901559-3657433` 落在结算周期 11/17~12/01，它的 `purchaseDate` 是
+`2026-11-18`，对得上。
+
+注意两个坑：
+
+- 订单接口的批量字段是 **`searchContent`（单数，字符串）**，传数组 `searchContents`
+  会被忽略，直接返回 50 条无关订单。
+- 逐个订单号查太慢（一个周期上千行明细）。所以按 **日期区间** 拉一次订单
+  （周期起 -120 天 ~ 周期末 +7 天），在本地建 `orderId → 下单日期` 映射再匹配。
+  命中率低于 90% 时页面提示「部分订单未匹配到下单日期」，不假装 100%。
+
+页面呈现：结算周期那一行显示
+
+```
+结算周期  2026/11/17 ~ 2026/12/01
+卖货日期  2026/11/03 ~ 2026/11/26   （覆盖 428/441 单）
+```
+
+自然月视角不需要这个（月份本身就是卖货维度）。
 
 ---
 

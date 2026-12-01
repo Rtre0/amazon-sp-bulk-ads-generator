@@ -3,13 +3,13 @@
 > 亚马逊 SP 广告投放工作台：**赛狐 ERP 数据进来 → 商品与搜索词分析 → 自动广告、手动广告批量开出来**。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v2.16.1-2f81f7">
+  <img alt="version" src="https://img.shields.io/badge/version-v2.17.0-2f81f7">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python\&logoColor=white">
   <img alt="vue" src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs\&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-463%20assertions-success">
+  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-526%20assertions-success">
 </p>
 
-> **当前版本 v2.16.1 · 2026-11-24**
+> **当前版本 v2.17.0 · 2026-12-01**
 > v2.7.0 起把 GitHub 上停留在 **v10.0.0（2026-10-30）** 的仓库补齐到最新；
 > v2.8.0 增加店铺命名与按名字排序，修掉「查询并同步」按钮无响应；
 > v2.9.0 增加平滑调价（低价多涨、高价少涨）并统一了整站视觉；
