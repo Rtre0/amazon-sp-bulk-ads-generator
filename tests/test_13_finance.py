@@ -200,6 +200,16 @@ check("利润率用总额重算 = (100-300)/2000", abs(s["profit_rate"] + 0.1) <
 check("净利润合计", s["profit_rmb"] == -200)
 check("销售额折算合计", s["gross_rmb"] == 2000)
 
+# 合计行的手工成本三列：表格里显示的是原币，所以合计也按原币加总
+rows_cost = [
+    {"purchase_cost": 50000, "shipping_cost": 2500, "other_cost": 0, "sync_status": "ok"},
+    {"purchase_cost": 12000, "shipping_cost": 800, "other_cost": 300, "sync_status": "ok"},
+]
+sc = fin.summarize(rows_cost)
+check("采购成本合计（原币）", sc["purchase_cost"] == 62000, sc["purchase_cost"])
+check("运费合计（原币）", sc["shipping_cost"] == 3300, sc["shipping_cost"])
+check("其他线下合计（原币）", sc["other_cost"] == 300, sc["other_cost"])
+
 # ---------------------------------------------------------------- 8. 行内编辑
 print("\n[8] 行内编辑只改传入字段")
 fin.update_costs("222", "month", "2026-11", {"remark": "只改备注"})
