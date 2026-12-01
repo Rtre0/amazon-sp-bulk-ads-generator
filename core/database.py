@@ -161,6 +161,116 @@ def init_db() -> None:
 
         CREATE INDEX IF NOT EXISTS idx_sa_date_shop ON ad_search_asin_daily(report_date, shop_id);
         CREATE INDEX IF NOT EXISTS idx_sa_orders    ON ad_search_asin_daily(ad_orders);
+
+        -- ===================================================================
+        -- 财务核算（v2.17）：亚马逊结算数据 + 手工成本 + 汇率 → 利润
+        -- 五张表分工：
+        --   finance_period_summary 一行 = 一个店铺的一个核算周期（主表）
+        --   finance_period_detail  一行 = 一笔结算费用（保留多站点行项目差异）
+        --   finance_exchange_rate  一个周期一个币种一条汇率
+        --   finance_tax_formula    按站点配置的「税局申报额」表达式
+        --   finance_sync_log       一次批量同步里每个店铺一条结果
+        -- ===================================================================
+        CREATE TABLE IF NOT EXISTS finance_period_summary (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            shop_id         TEXT    NOT NULL,
+            shop_name       TEXT    NOT NULL DEFAULT '',
+            account_id      TEXT    NOT NULL DEFAULT '',
+            -- month = '2026-11'；settlement = 亚马逊 settlementId
+            period_type     TEXT    NOT NULL,
+            period_key      TEXT    NOT NULL,
+            period_start    TEXT,
+            period_end      TEXT,
+            settlement_id   TEXT,
+            currency        TEXT    NOT NULL DEFAULT 'JPY',
+            marketplace     TEXT    NOT NULL DEFAULT '',   -- 日本 / 美国 …
+            -- ===== 自动抓取字段（每次同步覆盖）=====
+            gross_sales     REAL    DEFAULT 0,   -- accountIncome    销售额
+            refunds         REAL    DEFAULT 0,   -- accountRefund    退款
+            expense_total   REAL    DEFAULT 0,   -- accountExpenditure 支出（正数存）
+            selling_fees    REAL    DEFAULT 0,   -- 佣金
+            ad_spend        REAL    DEFAULT 0,   -- 广告费
+            other_fees      REAL    DEFAULT 0,   -- 其它平台杂费
+            tax_amount      REAL    DEFAULT 0,   -- 税金
+            net_proceeds    REAL    DEFAULT 0,   -- accountNetIncome 净收入
+            transfer_amount REAL    DEFAULT 0,   -- transferAmount   转账
+            beginning_balance REAL  DEFAULT 0,   -- beginningBalance 期初余额
+            -- ===== 卖货日期（结算周期反查下单日期）=====
+            sale_date_start TEXT,
+            sale_date_end   TEXT,
+            sale_order_count INTEGER DEFAULT 0,
+            sale_order_matched INTEGER DEFAULT 0,
+            -- ===== 手动录入字段（同步绝不覆盖）=====
+            purchase_cost   REAL    DEFAULT 0,
+            shipping_cost   REAL    DEFAULT 0,
+            other_cost      REAL    DEFAULT 0,
+            remark          TEXT    DEFAULT '',
+            exchange_rate   REAL,
+            -- ===== 状态 =====
+            sync_status     TEXT    DEFAULT 'pending',
+            sync_error      TEXT    DEFAULT '',
+            last_sync_at    TEXT,
+            raw_json        TEXT,
+            created_at      TEXT    NOT NULL,
+            updated_at      TEXT    NOT NULL,
+            UNIQUE(shop_id, period_type, period_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_fin_period
+            ON finance_period_summary(period_type, period_key);
+        CREATE INDEX IF NOT EXISTS idx_fin_period_shop
+            ON finance_period_summary(shop_id);
+
+        CREATE TABLE IF NOT EXISTS finance_period_detail (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            shop_id     TEXT    NOT NULL,
+            period_type TEXT    NOT NULL,
+            period_key  TEXT    NOT NULL,
+            item_code   TEXT    NOT NULL,
+            item_name   TEXT    DEFAULT '',
+            group_name  TEXT    DEFAULT '',
+            amount      REAL    DEFAULT 0,
+            order_count INTEGER DEFAULT 0,
+            created_at  TEXT    NOT NULL,
+            UNIQUE(shop_id, period_type, period_key, item_code)
+        );
+        CREATE INDEX IF NOT EXISTS idx_fin_detail
+            ON finance_period_detail(period_type, period_key);
+
+        CREATE TABLE IF NOT EXISTS finance_exchange_rate (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            period_type TEXT    NOT NULL,
+            period_key  TEXT    NOT NULL,
+            currency    TEXT    NOT NULL DEFAULT 'JPY',
+            rate        REAL    NOT NULL,
+            source      TEXT    DEFAULT 'manual',
+            updated_at  TEXT    NOT NULL,
+            UNIQUE(period_type, period_key, currency)
+        );
+
+        CREATE TABLE IF NOT EXISTS finance_tax_formula (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            marketplace TEXT    NOT NULL,
+            name        TEXT    NOT NULL DEFAULT '',
+            expression  TEXT    NOT NULL,
+            note        TEXT    DEFAULT '',
+            updated_at  TEXT    NOT NULL,
+            UNIQUE(marketplace)
+        );
+
+        CREATE TABLE IF NOT EXISTS finance_sync_log (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            batch_id    TEXT    NOT NULL,
+            shop_id     TEXT    NOT NULL,
+            shop_name   TEXT    DEFAULT '',
+            period_type TEXT    NOT NULL,
+            period_key  TEXT    NOT NULL,
+            status      TEXT    NOT NULL,
+            message     TEXT    DEFAULT '',
+            started_at  TEXT    NOT NULL,
+            finished_at TEXT,
+            elapsed_ms  INTEGER DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_fin_log_batch ON finance_sync_log(batch_id);
         """
     )
     # v2.4：多赛狐账号。店铺归属于哪个账号，用于前端分组和同步范围校验。
@@ -168,7 +278,27 @@ def init_db() -> None:
     # v2.8：店铺自定义名。赛狐原名往往带 -JP 后缀且顺序杂乱，
     # 允许人工起名，所有下拉框按这个名字排序显示。
     _ensure_column(conn, "shops", "alias", "TEXT NOT NULL DEFAULT ''")
+    _seed_finance_tax_formula(conn)
     conn.commit()
+
+
+#: 默认「税局申报额」口径。亚马逊后台「收入合计 + 税金 - 支出合计」，
+#: 各站点行项目不同，允许在页面上按站点改（见 core/finance.py 的表达式解析）。
+DEFAULT_TAX_FORMULA = "gross_sales + tax_amount - expense_total"
+
+
+def _seed_finance_tax_formula(conn: sqlite3.Connection) -> None:
+    """写入默认税局口径（幂等：已有配置不动）。"""
+    conn.execute(
+        """
+        INSERT INTO finance_tax_formula
+            (marketplace, name, expression, note, updated_at)
+        VALUES ('default', '默认（收入 + 税金 - 支出）', ?, ?, ?)
+        ON CONFLICT(marketplace) DO NOTHING
+        """,
+        (DEFAULT_TAX_FORMULA, "各站点通用；日本站如需单列ポイント費用请另配", 
+         datetime.now().isoformat(timespec="seconds")),
+    )
 
 
 def _ensure_column(
