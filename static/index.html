@@ -1622,7 +1622,9 @@
 
       <!-- 核算表格 -->
       <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="overflow-auto max-h-[68vh]">
+        <!-- 高度跟着视口走：控制栏 + KPI 占掉约 480px，剩下的给表格，
+             这样合计行（sticky 在底部）不用滚页面就能看见 -->
+        <div class="overflow-auto max-h-[calc(100vh-480px)] min-h-[320px]">
           <table class="border-collapse text-xs w-full min-w-[1420px]" id="finance-table">
             <thead class="sticky top-0 z-30">
               <tr class="bg-slate-50 text-slate-600">
