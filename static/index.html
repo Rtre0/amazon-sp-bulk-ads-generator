@@ -146,7 +146,9 @@
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen antialiased">
-  <div id="app" v-cloak class="max-w-[1440px] mx-auto px-5 py-6">
+  <!-- 财务核算有 18 列，1440 装不下会横向滚动，切到该页时单独放宽 -->
+  <div id="app" v-cloak class="mx-auto px-5 py-6"
+       :class="activeTab === 'finance' ? 'max-w-[1800px]' : 'max-w-[1440px]'">
 
     <!-- ================= 顶部导航 ================= -->
     <header class="mb-4 flex flex-wrap gap-4 justify-between items-center bg-white p-5 rounded-xl shadow-sm border border-slate-200">
@@ -212,6 +214,11 @@
               :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
                        activeTab === 'daily' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
         📊 店铺日报
+      </button>
+      <button @click="switchTab('finance')"
+              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
+                       activeTab === 'finance' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
+        💰 财务核算
       </button>
       <button @click="switchTab('sync')"
               :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
@@ -1433,6 +1440,369 @@
       <div class="text-[11px] text-slate-400 leading-relaxed">
         口径：广告点击 / 广告花费取自赛狐店铺维度报表（SP + SB + SD 合计）；会话次数来自亚马逊业务报告，通常 T+1 ~ T+4 才有数。
         数据入库后与 Cookie 无关，换账号也能查看。
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ============ TAB 5：财务核算与利润 ====================== -->
+    <!-- ========================================================= -->
+    <div v-show="activeTab === 'finance'" class="space-y-4" id="finance-page">
+
+      <!-- 工具栏 -->
+      <section class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-3">
+        <!-- 视角切换 -->
+        <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden shrink-0">
+          <button @click="finSwitchType('month')"
+                  :class="['px-3 py-1.5 text-xs font-semibold transition-colors',
+                           finPeriodType === 'month' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50']">
+            按自然月核算
+          </button>
+          <button @click="finSwitchType('settlement')"
+                  :class="['px-3 py-1.5 text-xs font-semibold transition-colors border-l border-slate-300',
+                           finPeriodType === 'settlement' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50']">
+            按结算周期核算
+          </button>
+        </div>
+
+        <!-- 周期选择 -->
+        <input v-if="finPeriodType === 'month'" type="month" v-model="finMonth" @change="finLoad"
+               class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <select v-else v-model="finPeriodKey" @change="finLoad"
+                class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-[260px]">
+          <option value="">选择结算周期…</option>
+          <option v-for="p in finPeriods" :key="p.period_key" :value="p.period_key">
+            {{ p.label }}（{{ p.shops }} 店）
+          </option>
+        </select>
+
+        <!-- 店铺筛选 -->
+        <div class="relative shrink-0">
+          <button @click="finShopPanel = !finShopPanel"
+                  class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50">
+            店铺：{{ finShopLabel }} ▾
+          </button>
+          <div v-if="finShopPanel"
+               class="absolute z-40 mt-1 w-64 max-h-72 overflow-auto bg-white border border-slate-200 rounded-lg shadow-lg p-2">
+            <div class="flex gap-2 mb-1.5 pb-1.5 border-b border-slate-100">
+              <button @click="finSelectAllShops" class="text-[11px] text-blue-600 hover:underline">全选</button>
+              <button @click="finClearShops" class="text-[11px] text-slate-500 hover:underline">清空（=全部）</button>
+            </div>
+            <label v-for="s in dbShops" :key="s.shop_id"
+                   class="flex items-center gap-2 px-1 py-1 rounded hover:bg-slate-50 cursor-pointer text-xs text-slate-700">
+              <input type="checkbox" :value="String(s.shop_id)" v-model="finShopIds" @change="finLoad"
+                     class="accent-blue-600 w-3.5 h-3.5" />
+              <span class="truncate">{{ s.alias || s.shop_name }}</span>
+            </label>
+            <div v-if="!dbShops.length" class="text-[11px] text-slate-400 px-1 py-2">还没有店铺，先去同步页同步商品</div>
+          </div>
+        </div>
+
+        <!-- 只看有数据 -->
+        <label class="flex items-center gap-1.5 shrink-0 text-xs font-semibold text-slate-600 cursor-pointer select-none">
+          <input type="checkbox" v-model="finOnlyData" class="accent-blue-600 w-3.5 h-3.5" />
+          只看有数据
+          <span v-if="finEmptyCount" class="font-normal text-slate-400">（{{ finEmptyCount }} 家无数据）</span>
+        </label>
+
+        <!-- 汇率 -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <label class="text-xs font-semibold text-slate-600 whitespace-nowrap">汇率 1 外币 =</label>
+          <input type="number" step="0.0001" min="0" v-model="finRateInput"
+                 class="w-24 border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-right bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <span class="text-xs text-slate-500">CNY</span>
+          <button @click="finApplyRate" :disabled="finSavingRate || !finRows.length"
+                  class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 text-[11px] font-semibold rounded-lg">
+            {{ finSavingRate ? '保存中…' : '应用到全部' }}
+          </button>
+        </div>
+
+        <div class="ml-auto flex items-center gap-2">
+          <button @click="finSync" :disabled="finSyncing || !finCanLoad"
+                  class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
+            {{ finSyncing ? '同步中…' : '🔄 一键批量同步' }}
+          </button>
+          <button @click="finExport" :disabled="!finRows.length"
+                  class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
+            ⬇ 导出报表
+          </button>
+        </div>
+      </section>
+
+      <!-- 同步进度 / 提示 -->
+      <div v-if="finMsg" class="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-600">
+        {{ finMsg }}
+      </div>
+      <div v-if="finBatch && finBatch.status === 'running'"
+           class="bg-blue-50 border border-blue-200 rounded-xl px-4 py-2.5 text-xs text-blue-800">
+        正在同步 {{ finBatch.done || 0 }} / {{ finBatch.total || '…' }} 家店铺，单个店铺失败不影响其它店铺…
+      </div>
+      <div v-else-if="finBatch && finBatch.status === 'done'"
+           class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 text-xs text-amber-800 leading-5">
+        同步完成：<strong>{{ finBatch.ok }}</strong> 家成功
+        <span v-if="finBatch.skipped">· <strong>{{ finBatch.skipped }}</strong> 家周期对不上（跳过）</span>
+        <span v-if="finBatch.no_data">· <strong>{{ finBatch.no_data }}</strong> 家无数据</span>
+        <span v-if="finBatch.failed">· <strong class="text-rose-700">{{ finBatch.failed }}</strong> 家失败</span>
+        <span class="text-amber-700">（鼠标悬停表格里的状态看原因；「失败 / 无数据」可点重试）</span>
+      </div>
+
+      <!-- KPI 卡片 -->
+      <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+        <!-- 1 销售额 -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+          <div class="text-[11px] font-semibold text-slate-500 mb-1">总销售额<span class="text-slate-400 font-normal">（开票参考）</span></div>
+          <div class="text-xl font-bold text-slate-900 leading-tight">
+            {{ finHasData ? finMoney(finTotal.gross_sales) : '—' }}
+            <span class="text-[11px] font-medium text-slate-400 ml-0.5">原币</span>
+          </div>
+          <div class="text-sm font-semibold text-blue-700 mt-0.5">
+            ≈ {{ finHasData ? finMoney(finTotal.gross_rmb, 2) : '—' }} CNY
+            <span v-if="finHasData && finTotal.gross_rmb === null" class="text-[11px] font-normal text-amber-600">未设汇率</span>
+          </div>
+          <div class="text-[11px] text-slate-500 mt-1.5">
+            退款 <span class="text-rose-600 font-semibold">{{ finHasData ? finMoney(finTotal.refunds) : '—' }}</span>
+          </div>
+        </div>
+
+        <!-- 2 回款 -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+          <div class="text-[11px] font-semibold text-slate-500 mb-1">亚马逊回款<span class="text-slate-400 font-normal">（净收入）</span></div>
+          <div class="text-xl font-bold text-slate-900 leading-tight">
+            {{ finHasData ? finMoney(finTotal.net_proceeds) : '—' }}
+            <span class="text-[11px] font-medium text-slate-400 ml-0.5">原币</span>
+          </div>
+          <div class="text-sm font-semibold text-slate-700 mt-0.5">
+            ≈ {{ finHasData ? finMoney(finTotal.net_rmb, 2) : '—' }} CNY
+            <span v-if="finHasData && finTotal.net_rmb === null" class="text-[11px] font-normal text-amber-600">未设汇率</span>
+          </div>
+          <div class="text-[11px] text-slate-500 mt-1.5">
+            平台支出 <span class="text-slate-700 font-semibold">{{ finHasData ? finMoney(finTotal.expense_total) : '—' }}</span>
+          </div>
+        </div>
+
+        <!-- 3 成本 -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+          <div class="text-[11px] font-semibold text-slate-500 mb-1">手动录入成本<span class="text-slate-400 font-normal">（采购 + 运费 + 其他）</span></div>
+          <div class="text-xl font-bold text-slate-900 leading-tight">
+            {{ finHasData ? finMoney(finTotal.cost_rmb, 2) : '—' }}
+            <span class="text-[11px] font-medium text-slate-400 ml-0.5">CNY</span>
+          </div>
+          <div class="text-[11px] text-slate-500 mt-2 leading-5">
+            还没填成本的店铺：
+            <strong :class="finMissingCost ? 'text-amber-600' : 'text-slate-500'">{{ finMissingCost }}</strong> 家
+            <span class="text-slate-400">（填了才算得出利润）</span>
+          </div>
+        </div>
+
+        <!-- 4 净利润 -->
+        <div class="bg-white rounded-xl border shadow-sm p-4"
+             :class="finTotal && finTotal.profit_rmb !== null && finTotal.profit_rmb < 0 ? 'border-rose-200' : 'border-emerald-200'">
+          <div class="text-[11px] font-semibold text-slate-500 mb-1">预估净利润</div>
+          <div class="text-xl font-bold leading-tight"
+               :class="finTotal && finTotal.profit_rmb !== null && finTotal.profit_rmb < 0 ? 'text-rose-600' : 'text-emerald-600'">
+            {{ finHasData ? finMoney(finTotal.profit_rmb, 2) : '—' }}
+            <span class="text-[11px] font-medium text-slate-400 ml-0.5">CNY</span>
+          </div>
+          <div class="text-sm font-semibold mt-0.5"
+               :class="finTotal && finTotal.profit_rate < 0 ? 'text-rose-600' : 'text-emerald-600'">
+            利润率 {{ finTotal && finTotal.profit_rate !== null ? (finTotal.profit_rate * 100).toFixed(2) + '%' : '—' }}
+          </div>
+          <div class="text-[11px] mt-1.5"
+               :class="finHasData && finTotal.net_rmb === null ? 'text-amber-600' : 'text-slate-400'">
+            <template v-if="finHasData && finTotal.net_rmb === null">先在上面填汇率，才能算人民币口径</template>
+            <template v-else>利润率 = 净利润 ÷ 销售额折算</template>
+          </div>
+        </div>
+      </section>
+
+      <!-- 税局口径说明 -->
+      <div class="text-[11px] text-slate-500 leading-5">
+        税局申报额口径：<code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">{{ finTaxFormula || '—' }}</code>
+        <span class="text-slate-400 ml-1">（按站点可配置；「销售额」本身已含买家支付的税金，是否要再加 `tax_amount` 请按站点确认）</span>
+      </div>
+
+      <!-- 核算表格 -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-auto max-h-[68vh]">
+          <table class="border-collapse text-xs w-full min-w-[1420px]" id="finance-table">
+            <thead class="sticky top-0 z-30">
+              <tr class="bg-slate-50 text-slate-600">
+                <th class="sticky left-0 z-40 bg-slate-50 border-b border-r border-slate-200 px-3 py-2 text-left font-semibold min-w-[132px]">店铺</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-left font-semibold whitespace-nowrap">周期 / 结算ID</th>
+                <th v-if="finPeriodType === 'settlement'" class="border-b border-r border-slate-200 px-2 py-2 text-left font-semibold whitespace-nowrap bg-amber-50/60">卖货日期</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">销售额</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">退款</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">佣金</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">广告费</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">杂费</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">净回款</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">汇率</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">回款¥</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60">采购成本</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60">运费</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60">其他线下</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">净利润</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">利润率</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">申报额</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-left font-semibold min-w-[100px]">备注</th>
+              </tr>
+            </thead>
+
+            <tbody v-if="finViewRows.length">
+              <template v-for="row in finViewRows" :key="row.shop_id">
+                <tr class="hover:bg-slate-50/70">
+                  <td class="sticky left-0 z-20 bg-white border-b border-r border-slate-200 px-3 py-1.5">
+                    <button @click="finToggleDetail(row)" class="text-left font-semibold text-slate-800 hover:text-blue-600">
+                      {{ row.shop_name || row.shop_id }}
+                      <span class="text-[10px] text-slate-400">{{ finExpanded[row.shop_id] ? '▾' : '▸' }}</span>
+                    </button>
+                    <div class="flex items-center gap-1.5 mt-0.5">
+                      <span class="text-[10px] text-slate-400">{{ row.currency }}<span v-if="row.marketplace"> · {{ row.marketplace }}</span></span>
+                      <span v-if="row.sync_status === 'ok'" class="text-[10px] text-emerald-600">成功</span>
+                      <span v-else-if="row.sync_status === 'failed'"
+                            class="text-[10px] text-rose-600 font-semibold cursor-help"
+                            :title="row.sync_error || '同步失败'">失败 ⓘ</span>
+                      <span v-else-if="row.sync_status === 'skipped'"
+                            class="text-[10px] text-slate-400 cursor-help"
+                            :title="row.sync_error || '该店铺的结算周期不是这一段'">跳过 ⓘ</span>
+                      <span v-else-if="row.sync_status === 'no_data'"
+                            class="text-[10px] text-amber-600 cursor-help"
+                            :title="row.sync_error || '赛狐没有该周期的数据'">无数据 ⓘ</span>
+                      <span v-else class="text-[10px] text-slate-400">待同步</span>
+                      <button v-if="row.sync_status === 'failed' || row.sync_status === 'no_data'"
+                              @click="finRetry(row)"
+                              class="text-[10px] text-blue-600 hover:underline">重试</button>
+                    </div>
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 whitespace-nowrap text-slate-600">
+                    <div>{{ row.period_start || '—' }} ~ {{ row.period_end || '—' }}</div>
+                    <div class="text-[10px] text-slate-400 truncate max-w-[190px]" :title="row.settlement_id">ID {{ row.settlement_id || '—' }}</div>
+                  </td>
+                  <td v-if="finPeriodType === 'settlement'"
+                      class="border-b border-r border-slate-200 px-2 py-1.5 whitespace-nowrap bg-amber-50/40">
+                    <template v-if="row.sale_date_start">
+                      <div class="text-amber-800 font-medium">{{ row.sale_date_start }} ~ {{ row.sale_date_end }}</div>
+                      <div class="text-[10px]"
+                           :class="row.sale_order_matched < row.sale_order_count ? 'text-amber-600' : 'text-slate-400'">
+                        覆盖 {{ row.sale_order_matched }}/{{ row.sale_order_count }} 单
+                      </div>
+                    </template>
+                    <span v-else class="text-slate-400">—</span>
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right font-medium">{{ finCell(row, 'gross_sales') }}</td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right" :class="row.refunds ? 'text-rose-600' : 'text-slate-400'">{{ finCell(row, 'refunds') }}</td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right text-slate-600">{{ finCell(row, 'selling_fees') }}</td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right text-slate-600">{{ finCell(row, 'ad_spend') }}</td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right text-slate-600">{{ finCell(row, 'other_fees') }}</td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right font-semibold">{{ finCell(row, 'net_proceeds') }}</td>
+                  <td class="border-b border-r border-slate-200 px-1 py-1.5 text-right">
+                    <input type="number" step="0.0001" min="0" :value="row.exchange_rate"
+                           @change="finSaveCost(row, 'exchange_rate', $event.target.value)"
+                           class="w-16 text-right border border-slate-200 rounded px-1 py-0.5 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-400" />
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right font-semibold text-slate-800">{{ finCell(row, 'net_rmb', 2) }}</td>
+                  <td class="border-b border-r border-slate-200 px-1 py-1.5 text-right bg-blue-50/30">
+                    <input type="number" step="0.01" min="0" :value="row.purchase_cost"
+                           @change="finSaveCost(row, 'purchase_cost', $event.target.value)"
+                           placeholder="0"
+                           class="w-20 text-right border border-blue-200 rounded px-1 py-0.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400" />
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-1 py-1.5 text-right bg-blue-50/30">
+                    <input type="number" step="0.01" min="0" :value="row.shipping_cost"
+                           @change="finSaveCost(row, 'shipping_cost', $event.target.value)"
+                           placeholder="0"
+                           class="w-20 text-right border border-blue-200 rounded px-1 py-0.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400" />
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-1 py-1.5 text-right bg-blue-50/30">
+                    <input type="number" step="0.01" min="0" :value="row.other_cost"
+                           @change="finSaveCost(row, 'other_cost', $event.target.value)"
+                           placeholder="0"
+                           class="w-20 text-right border border-blue-200 rounded px-1 py-0.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400" />
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right font-bold"
+                      :class="row.profit_rmb < 0 ? 'text-rose-600' : 'text-emerald-600'">
+                    {{ row.sync_status === 'ok' ? finMoney(row.profit_rmb, 2) : '—' }}
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right font-semibold"
+                      :class="row.profit_rate < 0 ? 'text-rose-600' : 'text-emerald-600'">
+                    {{ row.profit_rate !== null && row.profit_rate !== undefined ? (row.profit_rate * 100).toFixed(2) + '%' : '—' }}
+                  </td>
+                  <td class="border-b border-r border-slate-200 px-2 py-1.5 text-right text-slate-700"
+                      :title="finTaxFormula">{{ finCell(row, 'tax_base') }}</td>
+                  <td class="border-b border-r border-slate-200 px-1 py-1.5">
+                    <input type="text" :value="row.remark" @change="finSaveCost(row, 'remark', $event.target.value)"
+                           placeholder="备注…" maxlength="80"
+                           class="w-full border border-slate-200 rounded px-1.5 py-0.5 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-400" />
+                  </td>
+                </tr>
+                <!-- 明细展开 -->
+                <tr v-if="finExpanded[row.shop_id]" class="bg-slate-50">
+                  <td :colspan="finPeriodType === 'settlement' ? 18 : 17" class="border-b border-slate-200 px-4 py-2">
+                    <div class="text-[11px] font-semibold text-slate-600 mb-1">钱是怎么构成的（结算明细）</div>
+                    <div v-if="!finExpanded[row.shop_id].length" class="text-[11px] text-slate-400">
+                      没有明细（同步时没拉到，或该店铺不可访问）
+                    </div>
+                    <div v-else class="flex flex-wrap gap-x-5 gap-y-1">
+                      <span v-for="it in finExpanded[row.shop_id]" :key="it.item_code" class="text-[11px] text-slate-600">
+                        <span class="text-slate-400">{{ it.item_name || it.item_code }}</span>
+                        <strong :class="it.amount < 0 ? 'text-rose-600' : 'text-slate-800'">{{ finMoney(it.amount) }}</strong>
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+
+            <tbody v-else>
+              <tr>
+                <td :colspan="finPeriodType === 'settlement' ? 18 : 17" class="px-4 py-12 text-center text-slate-400 text-xs">
+                  <div v-if="!finCanLoad">请先选择核算周期</div>
+                  <div v-else-if="finLoading">正在读取…</div>
+                  <div v-else-if="finRows.length">勾了「只看有数据」，这个周期没有一家同步成功</div>
+                  <div v-else>这个周期还没有数据，点右上角「🔄 一键批量同步」拉一次</div>
+                </td>
+              </tr>
+            </tbody>
+
+            <!-- 合计行 -->
+            <tfoot v-if="finRows.length" class="sticky bottom-0 z-30">
+              <tr class="bg-slate-100 font-bold text-slate-800 border-t-2 border-slate-300">
+                <td class="sticky left-0 z-40 bg-slate-100 border-r border-slate-200 px-3 py-2 text-left">合计</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-slate-500 font-normal whitespace-nowrap"
+                    :title="finEmptyCount ? `另有 ${finEmptyCount} 家无数据，未计入合计` : ''">
+                  {{ finViewRows.length }} 家店铺
+                </td>
+                <td v-if="finPeriodType === 'settlement'" class="border-r border-slate-200 px-2 py-2"></td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.gross_sales) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right text-rose-600">{{ finMoney(finTotal.refunds) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.selling_fees) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.ad_spend) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.other_fees) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.net_proceeds) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2"></td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.net_rmb, 2) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2"></td>
+                <td class="border-r border-slate-200 px-2 py-2"></td>
+                <td class="border-r border-slate-200 px-2 py-2"></td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right"
+                    :class="finTotal.profit_rmb !== null && finTotal.profit_rmb < 0 ? 'text-rose-600' : 'text-emerald-600'">
+                  {{ finMoney(finTotal.profit_rmb, 2) }}
+                </td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right"
+                    :class="finTotal.profit_rate !== null && finTotal.profit_rate < 0 ? 'text-rose-600' : 'text-emerald-600'">
+                  {{ finTotal.profit_rate !== null ? (finTotal.profit_rate * 100).toFixed(2) + '%' : '—' }}
+                </td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.tax_base) }}</td>
+                <td class="px-2 py-2"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+
+      <div class="text-[11px] text-slate-400 leading-relaxed">
+        蓝色底的三列（采购成本 / 运费 / 其他线下）是手工录入，失焦自动保存，<strong>重新同步不会覆盖</strong>。
+        利润 = 净回款折算 − 采购 − 运费 − 其他线下；利润率 = 利润 ÷ 销售额折算。
+        「卖货日期」是拿结算明细里的订单号反查下单日期算出来的，结算周期本身不等于卖货日期。
       </div>
     </div>
 
@@ -4398,6 +4768,301 @@
         const dailyMsg = ref('');
         const dailyShowEmpty = ref(false);
 
+        /* ============ 财务核算（v2.17） ============ */
+        const finPeriodType = ref('month');
+        const finMonth = ref(todayIso().slice(0, 7));
+        const finPeriodKey = ref('');
+        const finPeriods = ref([]);
+        const finRows = ref([]);
+        const finTotal = ref(null);
+        const finTaxFormula = ref('');
+        const finLoading = ref(false);
+        const finMsg = ref('');
+        const finShopIds = ref([]);
+        const finShopPanel = ref(false);
+        const finOnlyData = ref(false);
+        const finExpanded = ref({});
+        const finRateInput = ref('');
+        const finSavingRate = ref(false);
+        const finSyncing = ref(false);
+        const finBatch = ref(null);
+        let finPollTimer = null;
+        let finAutoPicked = false;
+
+        const finCanLoad = computed(() => finPeriodType.value === 'month'
+          ? !!finMonth.value : !!finPeriodKey.value);
+
+        // 有数据才显示数字，没有就显示「—」（不能把「还没同步」显示成 0）。
+        // 注意判据是「有 ok 行」而不是「有行」：整月全部同步失败时行数是 16，
+        // 但金额全是 0，显示成 0 会被当成「这个月没卖货」。
+        const finHasData = computed(() => finRows.value.some(r => r.sync_status === 'ok'));
+
+        // 无数据的店铺（同步失败 / 无数据 / 周期对不上），用来做「只看有数据」的计数
+        const finEmptyCount = computed(() => finRows.value.filter(r => r.sync_status !== 'ok').length);
+
+        // 表格实际渲染的行：勾了「只看有数据」就只留 ok 行
+        const finViewRows = computed(() => (finOnlyData.value
+          ? finRows.value.filter(r => r.sync_status === 'ok')
+          : finRows.value));
+
+        const finShopLabel = computed(() => {
+          const n = finShopIds.value.length;
+          if (!n) return '全部店铺';
+          if (n === 1) {
+            const s = dbShops.value.find(x => String(x.shop_id) === String(finShopIds.value[0]));
+            return s ? (s.alias || s.shop_name) : '1 家';
+          }
+          return n + ' 家';
+        });
+
+        // 有数据但还没填成本的店铺数 —— 没成本就算不出利润，得让用户看见
+        const finMissingCost = computed(() => finRows.value.filter(r =>
+          r.sync_status === 'ok'
+          && !Number(r.purchase_cost) && !Number(r.shipping_cost) && !Number(r.other_cost)
+        ).length);
+
+        const finMoney = (v, digits = 0) => {
+          if (v === null || v === undefined || v === '') return '—';
+          const n = Number(v);
+          if (!Number.isFinite(n)) return '—';
+          return n.toLocaleString('zh-CN', {
+            minimumFractionDigits: digits, maximumFractionDigits: digits
+          });
+        };
+
+        const finCurrentKey = () => (finPeriodType.value === 'month'
+          ? finMonth.value : finPeriodKey.value);
+
+        // 自动字段：同步失败的行不能显示成 0，必须显示「—」
+        const finCell = (row, key, digits = 0) =>
+          (row && row.sync_status === 'ok' ? finMoney(row[key], digits) : '—');
+
+        const finLoadPeriods = async (force = false) => {
+          try {
+            const qs = new URLSearchParams({ period_type: finPeriodType.value });
+            if (force) qs.set('refresh', '1');
+            const res = await fetch('/api/finance/periods?' + qs.toString());
+            const d = await res.json();
+            finPeriods.value = d.periods || [];
+            if (finPeriodType.value === 'settlement'
+                && !finPeriodKey.value && finPeriods.value.length) {
+              finPeriodKey.value = finPeriods.value[0].period_key;
+            }
+          } catch (e) { /* 下拉拿不到不影响主表 */ }
+        };
+
+        const finLoad = async () => {
+          if (!finCanLoad.value) {
+            finRows.value = []; finTotal.value = null;
+            return;
+          }
+          finLoading.value = true;
+          finMsg.value = '';
+          try {
+            const qs = new URLSearchParams({
+              period_type: finPeriodType.value, period_key: finCurrentKey()
+            });
+            if (finShopIds.value.length) qs.set('shop_ids', finShopIds.value.join(','));
+            const res = await fetch('/api/finance/rows?' + qs.toString());
+            const d = await res.json();
+            if (!res.ok || d.ok === false) {
+              throw new Error(d.detail || d.error || '读取失败');
+            }
+            finRows.value = d.rows || [];
+            finTotal.value = d.total || null;
+            finTaxFormula.value = d.tax_formula || '';
+            if (d.rate) {
+              finRateInput.value = d.rate;
+            } else if (!finRateInput.value) {
+              const withRate = finRows.value.find(r => r.exchange_rate);
+              finRateInput.value = withRate ? withRate.exchange_rate : '';
+            }
+            if (!finRows.value.length) {
+              finMsg.value = '这个周期还没有数据。点右上角「🔄 一键批量同步」从赛狐拉一次。';
+            }
+          } catch (e) {
+            finRows.value = []; finTotal.value = null;
+            finMsg.value = '读取失败：' + (e.message || '网络异常');
+          } finally {
+            finLoading.value = false;
+          }
+        };
+
+        const finSwitchType = async (t) => {
+          if (finPeriodType.value === t) return;
+          finPeriodType.value = t;
+          finRows.value = []; finTotal.value = null; finExpanded.value = {};
+          finPeriodKey.value = '';
+          await finLoadPeriods(t === 'settlement');
+          await finLoad();
+        };
+
+        const finSelectAllShops = () => {
+          finShopIds.value = dbShops.value.map(s => String(s.shop_id));
+          finLoad();
+        };
+        const finClearShops = () => {
+          finShopIds.value = [];
+          finLoad();
+        };
+
+        // 行内编辑：失焦保存。只发改动的那个字段，后端只更新它。
+        const finSaveCost = async (row, field, value) => {
+          const payload = {
+            shop_id: String(row.shop_id),
+            period_type: finPeriodType.value,
+            period_key: finCurrentKey(),
+          };
+          if (field === 'remark') {
+            payload.remark = value;
+          } else if (field === 'exchange_rate') {
+            payload.exchange_rate = value === '' ? null : Number(value);
+          } else {
+            payload[field] = value === '' ? 0 : Number(value);
+          }
+          try {
+            const res = await fetch('/api/finance/costs', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const d = await res.json();
+            if (!res.ok || d.ok === false) {
+              throw new Error(d.detail || d.error || '保存失败');
+            }
+            const idx = finRows.value.findIndex(r => String(r.shop_id) === String(row.shop_id));
+            if (idx >= 0) finRows.value[idx] = d.row;
+            await finLoad();   // 合计与利润率必须由后端重算，前端不自己算
+            showToast('已保存');
+          } catch (e) {
+            showToast('保存失败：' + (e.message || '网络异常'));
+          }
+        };
+
+        const finApplyRate = async () => {
+          const rate = Number(finRateInput.value);
+          if (!rate || rate <= 0) { showToast('汇率必须大于 0'); return; }
+          finSavingRate.value = true;
+          try {
+            const res = await fetch('/api/finance/rate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                period_type: finPeriodType.value,
+                period_key: finCurrentKey(),
+                currency: (finRows.value[0] && finRows.value[0].currency) || 'JPY',
+                rate: rate,
+                apply_all: true,
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok || d.ok === false) throw new Error(d.detail || '保存失败');
+            await finLoad();
+            showToast('汇率已应用到 ' + (d.updated || 0) + ' 行');
+          } catch (e) {
+            showToast('设置汇率失败：' + (e.message || '网络异常'));
+          } finally {
+            finSavingRate.value = false;
+          }
+        };
+
+        const finPoll = (batchId) => {
+          if (finPollTimer) clearInterval(finPollTimer);
+          finPollTimer = setInterval(async () => {
+            try {
+              const res = await fetch('/api/finance/sync/' + batchId);
+              const d = await res.json();
+              finBatch.value = d;
+              if (d.status && d.status !== 'running') {
+                clearInterval(finPollTimer); finPollTimer = null;
+                finSyncing.value = false;
+                await finLoadPeriods();
+                await finLoad();
+              }
+            } catch (e) {
+              clearInterval(finPollTimer); finPollTimer = null;
+              finSyncing.value = false;
+            }
+          }, 1500);
+        };
+
+        const finSync = async () => {
+          if (!finCanLoad.value) { showToast('请先选择核算周期'); return; }
+          finSyncing.value = true;
+          finBatch.value = { status: 'running', done: 0, total: '…' };
+          finMsg.value = '';
+          try {
+            const body = {
+              period_type: finPeriodType.value,
+              period_key: finCurrentKey(),
+            };
+            if (finShopIds.value.length) body.shop_ids = finShopIds.value;
+            const res = await fetch('/api/finance/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            const d = await res.json();
+            if (!res.ok || d.ok === false) throw new Error(d.detail || '启动同步失败');
+            finPoll(d.batch_id);
+          } catch (e) {
+            finSyncing.value = false; finBatch.value = null;
+            showToast('同步失败：' + (e.message || '网络异常'));
+          }
+        };
+
+        const finRetry = async (row) => {
+          try {
+            const res = await fetch('/api/finance/sync/retry', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                period_type: finPeriodType.value,
+                period_key: finCurrentKey(),
+                shop_ids: [String(row.shop_id)],
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok || d.ok === false) {
+              const first = (d.results && d.results[0]) || {};
+              throw new Error(first.error || d.detail || '重试失败');
+            }
+            await finLoad();
+            showToast('重试完成');
+          } catch (e) {
+            showToast('重试失败：' + (e.message || '网络异常'));
+          }
+        };
+
+        const finToggleDetail = async (row) => {
+          const sid = String(row.shop_id);
+          if (finExpanded.value[sid]) {
+            const next = { ...finExpanded.value };
+            delete next[sid];
+            finExpanded.value = next;
+            return;
+          }
+          try {
+            const qs = new URLSearchParams({
+              shop_id: sid, period_type: finPeriodType.value, period_key: finCurrentKey()
+            });
+            const res = await fetch('/api/finance/details?' + qs.toString());
+            const d = await res.json();
+            finExpanded.value = { ...finExpanded.value, [sid]: d.items || [] };
+          } catch (e) {
+            finExpanded.value = { ...finExpanded.value, [sid]: [] };
+          }
+        };
+
+        const finExport = () => {
+          if (!finCanLoad.value) return;
+          const qs = new URLSearchParams({
+            period_type: finPeriodType.value, period_key: finCurrentKey()
+          });
+          if (finShopIds.value.length) qs.set('shop_ids', finShopIds.value.join(','));
+          window.open('/api/finance/export?' + qs.toString(), '_blank');
+        };
+
         const dailyDays = computed(() => (dailyData.value ? dailyData.value.days : []));
 
         // 每个店铺 4 行：点击 / 会话 / 点击占会话比 / 花费÷会话
@@ -4505,6 +5170,19 @@
           if (tab === 'daily') {
             await loadDailyTable();
           }
+          if (tab === 'finance') {
+            await loadDbShops();
+            await finLoadPeriods();
+            // 第一次进来时，如果当月还没数据，自动落到「最近一个有数据的月份」，
+            // 免得一打开就是一张空表、以为功能坏了
+            if (!finAutoPicked) {
+              finAutoPicked = true;
+              const cur = finPeriods.value.find(p => p.period_key === finMonth.value);
+              const best = finPeriods.value.find(p => p.has_data);
+              if (best && (!cur || !cur.has_data)) finMonth.value = best.period_key;
+            }
+            await finLoad();
+          }
           if (tab === 'sync') {
             await loadSchedStatus(true);
             await loadDbShops();
@@ -4532,6 +5210,14 @@
           dailyDays, dailyMetrics, dayLabel, isWeekend, dailyCellText,
           isPending, pendingTitle,
           loadDailyTable, syncDaily,
+          /* 财务核算 v2.17 */
+          finPeriodType, finMonth, finPeriodKey, finPeriods, finRows, finTotal,
+          finTaxFormula, finLoading, finMsg, finShopIds, finShopPanel, finExpanded,
+          finRateInput, finSavingRate, finSyncing, finBatch, finOnlyData,
+          finCanLoad, finShopLabel, finMissingCost, finMoney, finHasData, finCell,
+          finViewRows, finEmptyCount,
+          finLoad, finLoadPeriods, finSwitchType, finSelectAllShops, finClearShops,
+          finSaveCost, finApplyRate, finSync, finRetry, finToggleDetail, finExport,
           /* 自动广告 v10 */
           allShopsData, shopList, selectedShop, currentShopData, filteredProducts,
           selectedProducts, assignedTotal, isAllFilteredSelected, skuSearchKeyword,
