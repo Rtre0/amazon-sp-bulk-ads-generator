@@ -2027,6 +2027,8 @@ class FinanceTaxFormulaRequest(BaseModel):
 #: 后台同步任务状态：{batch_id: {...}}。进程内即可，重启后从 finance_sync_log 查历史。
 _FIN_SYNC_JOBS: Dict[str, Dict[str, Any]] = {}
 _FIN_SYNC_LOCK = threading.Lock()
+#: 结算周期下拉缓存（拉赛狐要几秒，10 分钟内不重复拉）
+_FIN_PERIODS_CACHE: Dict[str, Dict[str, Any]] = {}
 
 
 def _check_period(period_type: str, period_key: str) -> None:
@@ -2041,12 +2043,42 @@ def _check_period(period_type: str, period_key: str) -> None:
 
 
 @app.get("/api/finance/periods")
-def finance_periods(period_type: str = "month"):
-    """周期下拉：自然月 / 结算周期（起止日 + 涉及店铺数 + 结算 ID）。"""
+def finance_periods(period_type: str = "month", refresh: int = 0, months: int = 6):
+    """周期下拉。
+
+    - ``month``：最近 24 个月（带 ``has_data`` 标记，前端可自动落到有数据的月份）
+    - ``settlement``：库里已有的周期 + **赛狐实时可选周期**（否则第一次用没得选）
+    """
     if period_type not in finance.PERIOD_TYPES:
         raise HTTPException(400, "period_type 只能是 month / settlement")
-    return {"ok": True, "period_type": period_type,
-            "periods": finance.list_periods(period_type)}
+    if period_type == finance.PERIOD_MONTH:
+        return {"ok": True, "period_type": period_type,
+                "periods": finance.list_periods(period_type)}
+
+    cached = _FIN_PERIODS_CACHE.get("settlement")
+    if cached and not refresh and time.time() - cached["ts"] < 600:
+        return {"ok": True, "period_type": period_type, "periods": cached["data"],
+                "cached": True}
+
+    local = finance.list_periods("settlement")
+    remote: List[Dict[str, Any]] = []
+    error = ""
+    try:
+        today = datetime.date.today()
+        start = (today - datetime.timedelta(days=31 * max(1, min(months, 24)))).isoformat()
+        remote = finance_sync.fetch_available_periods(start, today.isoformat())
+    except Exception as exc:  # noqa: BLE001 - 拉不到就只给库里的，不报错
+        error = str(exc)[:200]
+
+    merged: Dict[str, Dict[str, Any]] = {p["period_key"]: dict(p) for p in remote}
+    for p in local:
+        item = merged.setdefault(p["period_key"], dict(p))
+        item["in_db"] = True
+        item.setdefault("shops", p.get("shops") or 0)
+    periods = sorted(merged.values(), key=lambda x: x.get("start") or "", reverse=True)
+    _FIN_PERIODS_CACHE["settlement"] = {"ts": time.time(), "data": periods}
+    return {"ok": True, "period_type": period_type, "periods": periods,
+            "error": error, "cached": False}
 
 
 @app.get("/api/finance/rows")
@@ -2121,6 +2153,8 @@ def finance_sync_start(req: FinanceSyncRequest):
                 _FIN_SYNC_JOBS[batch_id].update({
                     "status": "done", "total": out["total"], "done": out["total"],
                     "ok": out["ok"], "failed": out["failed"],
+                    "skipped": out.get("skipped", 0),
+                    "no_data": out.get("no_data", 0),
                     "results": out["results"],
                 })
         except Exception as exc:  # noqa: BLE001 - 后台任务不能把异常抛给 HTTP
