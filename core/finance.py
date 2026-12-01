@@ -219,12 +219,32 @@ def compute_row(row: Dict[str, Any], rate: Optional[float] = None,
         except (TypeError, ValueError):
             return 0.0
 
-    net_rmb = _f("net_proceeds") * r
     cost = _f("purchase_cost") + _f("shipping_cost") + _f("other_cost")
-    profit = net_rmb - cost
-    gross_rmb = _f("gross_sales") * r
-    out["net_rmb"] = round(net_rmb, 2)
     out["cost_rmb"] = round(cost, 2)
+
+    # 没设汇率时，任何「折人民币」的数都算不出来 —— 必须给 None 让前端显示「—」。
+    # 如果按 0 汇率算成 0.00，看起来就像「这个月回款 0 元」，比空着更容易误判。
+    if not r:
+        out["net_rmb"] = None
+        out["profit_rmb"] = None
+        out["profit_rate"] = None
+        out["gross_rmb"] = None
+        out["cost_rmb"] = round(cost, 2) if cost else None
+        base = None
+        if formula:
+            try:
+                base = eval_formula(formula, formula_values(row))
+            except FormulaError:
+                base = None
+        out["tax_base"] = round(base, 2) if base is not None else None
+        out["tax_base_rmb"] = None
+        return out
+
+    net_rmb = _f("net_proceeds") * r
+    gross_rmb = _f("gross_sales") * r
+    profit = net_rmb - cost
+    out["net_rmb"] = round(net_rmb, 2)
+    out["gross_rmb"] = round(gross_rmb, 2)
     out["profit_rmb"] = round(profit, 2)
     out["profit_rate"] = round(profit / gross_rmb, 4) if gross_rmb else None
 
@@ -345,6 +365,18 @@ def upsert_summary(shop_id: str, period_type: str, period_key: str,
 def mark_failed(shop_id: str, period_type: str, period_key: str,
                 error: str, shop_name: str = "") -> None:
     """同步失败：只标状态，不动已有数字（否则一次抖动会把上月数据清零）。"""
+    mark_status(shop_id, period_type, period_key, "failed", error, shop_name)
+
+
+def mark_status(shop_id: str, period_type: str, period_key: str,
+                status: str, message: str = "", shop_name: str = "") -> None:
+    """只改状态与原因，不碰任何金额字段。
+
+    ``status`` 取值：
+      - ``failed``   接口报错 / 超时（红色，需要重试）
+      - ``skipped``  店铺在，但它的结算周期不是这一段（灰色，不是错误）
+      - ``no_data``  赛狐没有该周期的数据，或该店铺不在当前账号下
+    """
     conn = db.get_conn()
     ts = now()
     conn.execute(
@@ -352,12 +384,12 @@ def mark_failed(shop_id: str, period_type: str, period_key: str,
         INSERT INTO finance_period_summary
             (shop_id, shop_name, period_type, period_key, sync_status,
              sync_error, last_sync_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'failed', ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(shop_id, period_type, period_key) DO UPDATE SET
-            sync_status='failed', sync_error=excluded.sync_error,
+            sync_status=excluded.sync_status, sync_error=excluded.sync_error,
             last_sync_at=excluded.last_sync_at, updated_at=excluded.updated_at
         """,
-        (shop_id, shop_name, period_type, period_key, error, ts, ts, ts),
+        (shop_id, shop_name, period_type, period_key, status, message, ts, ts, ts),
     )
     conn.commit()
 
@@ -428,6 +460,12 @@ def list_rows(period_type: str, period_key: str,
     sql += " ORDER BY shop_id"
     rows = [dict(r) for r in conn.execute(sql, args).fetchall()]
 
+    # 有数据的排前面。否则 16 家店里只有 2 家有数，剩下 14 行全是「—」，
+    # 真正要看的行被冲到看不见的地方。
+    _rank = {"ok": 0, "failed": 1, "skipped": 2, "no_data": 3}
+    rows.sort(key=lambda r: (_rank.get(str(r.get("sync_status") or ""), 4),
+                             str(r.get("shop_name") or r.get("shop_id") or "")))
+
     period_rate = None
     if rows:
         period_rate = get_rate(period_type, period_key, rows[0].get("currency") or "JPY")
@@ -448,25 +486,38 @@ def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     def _sum(key: str) -> float:
         return round(sum(float(r.get(key) or 0) for r in rows), 2)
 
+    # 一行都没设汇率时，人民币口径的合计没有意义，给 None 让前端显示「—」+ 提示设汇率，
+    # 而不是显示 0.00（会被误读成「这个月没回款」）。
+    has_rate = any(r.get("exchange_rate") for r in rows)
     gross_rmb = round(sum(
         float(r.get("gross_sales") or 0) * float(r.get("exchange_rate") or 0)
-        for r in rows), 2)
-    profit = _sum("profit_rmb")
+        for r in rows), 2) if has_rate else None
+    profit = _sum("profit_rmb") if has_rate else None
     ok = sum(1 for r in rows if r.get("sync_status") == "ok")
+    failed = sum(1 for r in rows if r.get("sync_status") == "failed")
+    skipped = sum(1 for r in rows if r.get("sync_status") == "skipped")
+    no_data = sum(1 for r in rows if r.get("sync_status") == "no_data")
     return {
         "shops": len(rows),
         "ok": ok,
-        "failed": len(rows) - ok,
+        "failed": failed,
+        "skipped": skipped,
+        "no_data": no_data,
+        "pending": len(rows) - ok - failed - skipped - no_data,
         "gross_sales": _sum("gross_sales"),
         "refunds": _sum("refunds"),
         "expense_total": _sum("expense_total"),
+        "selling_fees": _sum("selling_fees"),
+        "ad_spend": _sum("ad_spend"),
+        "other_fees": _sum("other_fees"),
+        "tax_amount": _sum("tax_amount"),
         "net_proceeds": _sum("net_proceeds"),
         "tax_base": _sum("tax_base"),
         "gross_rmb": gross_rmb,
-        "net_rmb": _sum("net_rmb"),
-        "cost_rmb": _sum("cost_rmb"),
+        "net_rmb": _sum("net_rmb") if has_rate else None,
+        "cost_rmb": _sum("cost_rmb") if has_rate else None,
         "profit_rmb": profit,
-        "profit_rate": round(profit / gross_rmb, 4) if gross_rmb else None,
+        "profit_rate": round(profit / gross_rmb, 4) if (gross_rmb and profit is not None) else None,
     }
 
 
@@ -569,10 +620,11 @@ def list_periods(period_type: str) -> List[Dict[str, Any]]:
     conn = db.get_conn()
     if period_type == PERIOD_MONTH:
         rows = conn.execute(
-            "SELECT DISTINCT period_key FROM finance_period_summary "
-            "WHERE period_type='month' ORDER BY period_key DESC"
+            "SELECT period_key, COUNT(*) AS n FROM finance_period_summary "
+            "WHERE period_type='month' GROUP BY period_key ORDER BY period_key DESC"
         ).fetchall()
-        keys = {r["period_key"] for r in rows}
+        has_data = {r["period_key"] for r in rows if r["n"]}
+        keys = set(has_data)
         today = datetime.date.today()
         y, m = today.year, today.month
         for _ in range(24):
@@ -583,7 +635,8 @@ def list_periods(period_type: str) -> List[Dict[str, Any]]:
         out = []
         for k in sorted(keys, reverse=True):
             out.append({"period_key": k, "label": k, "start": f"{k}-01",
-                        "end": _month_end(k), "settlement_id": ""})
+                        "end": _month_end(k), "settlement_id": "",
+                        "has_data": k in has_data})
         return out
 
     rows = conn.execute(
