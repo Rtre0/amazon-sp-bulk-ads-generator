@@ -1581,7 +1581,7 @@
 
         <!-- 3 成本 -->
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-          <div class="text-[11px] font-semibold text-slate-500 mb-1">手动录入成本<span class="text-slate-400 font-normal">（采购 + 运费 + 其他）</span></div>
+          <div class="text-[11px] font-semibold text-slate-500 mb-1">手动录入成本<span class="text-slate-400 font-normal">（采购 + 运费 + 其他，人民币）</span></div>
           <div class="text-xl font-bold text-slate-900 leading-tight">
             {{ finHasData ? finMoney(finTotal.cost_rmb, 2) : '—' }}
             <span class="text-[11px] font-medium text-slate-400 ml-0.5">CNY</span>
@@ -1639,9 +1639,9 @@
                 <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">净回款</th>
                 <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">汇率</th>
                 <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">回款¥</th>
-                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60">采购成本</th>
-                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60">运费</th>
-                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60">其他线下</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60" title="人民币，国内付给供应商的钱">采购成本¥</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60" title="人民币，头程/物流费">运费¥</th>
+                <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap bg-blue-50/60" title="人民币，其它线下支出">其他线下¥</th>
                 <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">净利润</th>
                 <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">利润率</th>
                 <th class="border-b border-r border-slate-200 px-2 py-2 text-right font-semibold whitespace-nowrap">申报额</th>
@@ -1770,8 +1770,8 @@
               <tr class="bg-slate-100 font-bold text-slate-800 border-t-2 border-slate-300">
                 <td class="sticky left-0 z-40 bg-slate-100 border-r border-slate-200 px-3 py-2 text-left">合计</td>
                 <td class="border-r border-slate-200 px-2 py-2 text-slate-500 font-normal whitespace-nowrap"
-                    :title="finEmptyCount ? `另有 ${finEmptyCount} 家无数据，未计入合计` : ''">
-                  {{ finViewRows.length }} 家店铺
+                    :title="finEmptyCount ? `合计只统计有数据的店铺，另有 ${finEmptyCount} 家无数据未计入` : '合计只统计有数据的店铺'">
+                  {{ finCountLabel }}
                 </td>
                 <td v-if="finPeriodType === 'settlement'" class="border-r border-slate-200 px-2 py-2"></td>
                 <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.gross_sales) }}</td>
@@ -1782,9 +1782,9 @@
                 <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.net_proceeds) }}</td>
                 <td class="border-r border-slate-200 px-2 py-2"></td>
                 <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.net_rmb, 2) }}</td>
-                <td class="border-r border-slate-200 px-2 py-2"></td>
-                <td class="border-r border-slate-200 px-2 py-2"></td>
-                <td class="border-r border-slate-200 px-2 py-2"></td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.purchase_cost) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.shipping_cost) }}</td>
+                <td class="border-r border-slate-200 px-2 py-2 text-right">{{ finMoney(finTotal.other_cost) }}</td>
                 <td class="border-r border-slate-200 px-2 py-2 text-right"
                     :class="finTotal.profit_rmb !== null && finTotal.profit_rmb < 0 ? 'text-rose-600' : 'text-emerald-600'">
                   {{ finMoney(finTotal.profit_rmb, 2) }}
@@ -1802,7 +1802,7 @@
       </section>
 
       <div class="text-[11px] text-slate-400 leading-relaxed">
-        蓝色底的三列（采购成本 / 运费 / 其他线下）是手工录入，失焦自动保存，<strong>重新同步不会覆盖</strong>。
+        蓝色底的三列（采购成本 / 运费 / 其他线下）是手工录入，<strong>按人民币填</strong>，失焦自动保存，<strong>重新同步不会覆盖</strong>。
         利润 = 净回款折算 − 采购 − 运费 − 其他线下；利润率 = 利润 ÷ 销售额折算。
         「卖货日期」是拿结算明细里的订单号反查下单日期算出来的，结算周期本身不等于卖货日期。
       </div>
@@ -4807,6 +4807,14 @@
           ? finRows.value.filter(r => r.sync_status === 'ok')
           : finRows.value));
 
+        // 合计行旁边的店铺数：只有全部都有数据才写「N 家店铺」，
+        // 否则写「3/4 家有数据」——合计只加了有数据的那几家，写成 4 家会算错账
+        const finCountLabel = computed(() => {
+          const shown = finViewRows.value.length;
+          const okN = finViewRows.value.filter(r => r.sync_status === 'ok').length;
+          return okN === shown ? `${shown} 家店铺` : `${okN}/${shown} 家有数据`;
+        });
+
         const finShopLabel = computed(() => {
           const n = finShopIds.value.length;
           if (!n) return '全部店铺';
@@ -5217,7 +5225,7 @@
           finTaxFormula, finLoading, finMsg, finShopIds, finShopPanel, finExpanded,
           finRateInput, finSavingRate, finSyncing, finBatch, finOnlyData,
           finCanLoad, finShopLabel, finMissingCost, finMoney, finHasData, finCell,
-          finViewRows, finEmptyCount,
+          finViewRows, finEmptyCount, finCountLabel,
           finLoad, finLoadPeriods, finSwitchType, finSelectAllShops, finClearShops,
           finSaveCost, finApplyRate, finSync, finRetry, finToggleDetail, finExport,
           /* 自动广告 v10 */

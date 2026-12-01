@@ -513,6 +513,10 @@ def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "tax_amount": _sum("tax_amount"),
         "net_proceeds": _sum("net_proceeds"),
         "tax_base": _sum("tax_base"),
+        # 手工成本按原币种合计（表格里显示的就是原币），人民币口径看 cost_rmb
+        "purchase_cost": _sum("purchase_cost"),
+        "shipping_cost": _sum("shipping_cost"),
+        "other_cost": _sum("other_cost"),
         "gross_rmb": gross_rmb,
         "net_rmb": _sum("net_rmb") if has_rate else None,
         "cost_rmb": _sum("cost_rmb") if has_rate else None,
