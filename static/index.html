@@ -6221,8 +6221,8 @@
           await loadAdCopy();
         };
         const acRefreshStatus = async () => {
-          // 手动核对赛狐真实状态；保留本次复制结果提示，失败由 loadAdCopy 弹 toast。
-          await loadAdCopy(false);
+          // 手动核对赛狐真实状态：跳过 5 分钟缓存；保留本次复制提示，失败由 loadAdCopy 弹 toast。
+          await loadAdCopy(false, true);
         };
         const toggleAcParent = (r) => {
           const next = !acParentSelected(r);
@@ -6300,7 +6300,7 @@
           return created;
         };
 
-        const loadAdCopy = async (clearFailures = true) => {
+        const loadAdCopy = async (clearFailures = true, refresh = false) => {
           if (!acShopId.value) { showToast('请先选择店铺'); return; }
           if (acCookieMismatch.value) {
             acMsg.value = `当前 Cookie 账号不含「${acCookieMismatch.value}」，请先切换账号`;
@@ -6314,7 +6314,8 @@
             const res = await fetch('/api/ad-copy/preview', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ shop_id: acShopId.value, start_date: acStart.value, end_date: acEnd.value })
+              body: JSON.stringify({ shop_id: acShopId.value, start_date: acStart.value,
+                                     end_date: acEnd.value, refresh: refresh })
             });
             const d = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d));
