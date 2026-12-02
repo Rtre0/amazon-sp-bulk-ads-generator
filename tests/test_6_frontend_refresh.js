@@ -85,6 +85,26 @@ function makeFetch() {
                     matched_count: Object.keys(matched).length, hit_count: hit.length,
                     miss_count: miss.length, dict_total: 362 });
     }
+    if (u.endsWith('/api/ad-copy/preview')) {
+      return json({
+        ok: true,
+        rows: [{ parent_sku: 'rs175', product_name: '矮桌', image_url: '', orders: 3, qty: 4,
+                 cancelled: 1, child_count: 2, tier: 'low', tier_label: '1-3 条 · 优先放量',
+                 campaign_count: 1, enabled_count: 1, paused_count: 0,
+                 ad_cost: 900, ad_orders: 5, ad_sales: 6000,
+                 campaigns: [{ campaign_id: '111', name: 'rs175矮桌-手动-广泛ちゃぶ台',
+                               state: 'enabled', state_label: '已开启', type_label: '手动',
+                               strategy: 'manual', daily_budget: '800', default_bid: '20',
+                               product_count: 2, keyword_count: 1, targeting_count: 0,
+                               auto_bid_count: 0, config_note: '',
+                               performance: { impressions: 1000, clicks: 50, ad_cost: 900,
+                                              ad_orders: 5, ad_sales: 6000, ctr: 5, cpc: 18,
+                                              acos: 15, roas: 6.67 } }] }],
+        summary: { parents: 1, campaigns: 1, orders: 3, qty: 4, cancelled: 1,
+                   tiers: { none: 0, low: 1, mid: 0, high: 0 } },
+        warnings: [],
+      });
+    }
     return json({ detail: 'unhandled ' + u }, false);
   };
 }
@@ -247,6 +267,58 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         String(vm.pcFriendlyReason('您没有店铺访问权限，请联系管理员')).includes('Cookie 账号不含这家店'));
   check('未收录错误保留原文',
         vm.pcFriendlyReason('未知错误 XYZ') === '未知错误 XYZ');
+
+  console.log('\n[11] 出单复制广告（v2.22）');
+  const navTexts = [...window.document.querySelectorAll('button')].map(b => b.textContent.trim());
+  check('主导航有「出单复制广告」', navTexts.some(t => t.includes('出单复制广告')));
+  check('暴露 ac 状态与方法', typeof vm.loadAdCopy === 'function' && typeof vm.createAdCopies === 'function');
+  vm.acPreset(30);
+  const today = new Date();
+  const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const thirtyStart = new Date(); thirtyStart.setDate(thirtyStart.getDate() - 29);
+  check('30天快捷区间含今天', vm.acEnd === ymdLocal(today) && vm.acStart === ymdLocal(thirtyStart),
+        `${vm.acStart} ~ ${vm.acEnd}`);
+
+  vm.acShopId = 's1';
+  await vm.loadAdCopy();
+  await sleep(30);
+  check('预览接口拉到出单父体', vm.acRows.length === 1 && vm.acRows[0].parent_sku === 'rs175');
+  check('默认只看优先放量等级', vm.acTier === 'low' && vm.acFilteredRows.length === 1);
+  vm.acTier = 'high';
+  check('切到不建议等级后列表为空', vm.acFilteredRows.length === 0);
+  vm.acTier = 'all';
+  check('全部等级能看到该父体', vm.acFilteredRows.length === 1);
+  vm.acTier = 'low';
+  check('父体带广告条数分级与表现',
+        vm.acRows[0].tier === 'low' && vm.acRows[0].campaign_count === 1 &&
+        vm.acRows[0].campaigns[0].performance.ad_cost === 900);
+  check('优先等级徽标有配色', vm.acTierClass('low').includes('emerald'));
+  check('广告默认不勾选', vm.acSelectedCampaigns.length === 0 && vm.acRows[0].campaigns[0].selected === false);
+  vm.toggleAcParent(vm.acRows[0]);
+  check('父体全选生效', vm.acSelectedCampaigns.length === 1 && vm.acAllSelected === true);
+  vm.toggleAcAll();
+  check('取消全选生效', vm.acSelectedCampaigns.length === 0 && vm.acAllSelected === false);
+
+  vm.acRows[0].campaigns[0].selected = true;
+  const created = vm.acApplyCopyResults([{
+    success: true, campaign_id: '111',
+    campaign_name: 'rs175矮桌-手动-广泛ちゃぶ台_复制1', source_name: 'rs175矮桌-手动-广泛ちゃぶ台',
+  }]);
+  check('复制成功即时生成前端提示', created.length === 1 && vm.acRecentCreations.length === 1,
+        JSON.stringify(vm.acRecentCreations));
+  check('原广告标记已复制并取消勾选',
+        vm.acRows[0].campaigns[0].copied === true && vm.acRows[0].campaigns[0].selected === false);
+  check('新广告即时插入且不可重复复制',
+        vm.acRows[0].campaigns.length === 2 &&
+        vm.acRows[0].campaigns[1].just_created === true &&
+        vm.acSelectedCampaigns.length === 0);
+  check('复制后自动展开对应父体', vm.acExpanded.rs175 === true);
+
+  check('无权限错误给出切号建议',
+        String(vm.acFriendlyReason('code=360000 您没有店铺访问权限')).includes('切换'));
+  check('缺词错误说明口径',
+        String(vm.acFriendlyReason('投放词无数据：所选范围内没有曝光')).includes('零曝光'));
+  check('未知错误保留原文', vm.acFriendlyReason('X-Y-Z') === 'X-Y-Z');
 
   console.log('\n' + '='.repeat(78));
   console.log(`结果：PASS ${OK}  FAIL ${FAIL}`);
