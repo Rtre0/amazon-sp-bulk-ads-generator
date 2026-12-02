@@ -225,6 +225,18 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         JSON.stringify(vm.splitPcWords('ちゃぶ台,座卓')));
   check('空词返回空数组', vm.splitPcWords('').length === 0);
 
+  console.log('\n[9] 默认活动名格式（v2.21.2）');
+  const savedTpl = vm.pcNameTpl, savedTypes = vm.pcMatchTypes, savedPcName = vm.pcName;
+  vm.pcNameTpl = '{父SKU}{品名}-{广告类型}-{匹配类型}{投放词}_{日期}';
+  vm.pcMatchTypes = ['broad'];
+  vm.pcName = '矮桌';
+  const sampleName = vm.pcCampaignName(
+    { parent_sku: 'hch574', product_name: '矮桌', shop_name: '测试店' }, 'ちゃぶ台');
+  check('父SKU+品名-广告类型-匹配类型+投放词_日期',
+        /^hch574矮桌-手动-广泛ちゃぶ台_\d{8}$/.test(sampleName), sampleName);
+  check('广泛不是宽泛', !sampleName.includes('宽泛'), sampleName);
+  vm.pcNameTpl = savedTpl; vm.pcMatchTypes = savedTypes; vm.pcName = savedPcName;
+
   console.log('\n' + '='.repeat(78));
   console.log(`结果：PASS ${OK}  FAIL ${FAIL}`);
   console.log('='.repeat(78));
