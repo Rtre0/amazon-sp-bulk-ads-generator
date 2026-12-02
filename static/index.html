@@ -1159,7 +1159,14 @@
                class="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
             <span class="text-[11px] text-amber-900">
               ⚠️ 勾选的 {{ mtSelected.length }} 行里有
-              <strong>{{ mtAsinMissingCount }}</strong> 行既没 ASIN、活动名里也认不出父 SKU。
+              <strong>{{ mtAsinMissingCount }}</strong>
+              <template v-if="mtDimension === 'asin'">
+                行认不出「自己的商品」（活动名里没有可识别的父 SKU）。这些行建出来广告组里没有商品，
+                亚马逊会标成<strong>「不完整」</strong>，已自动跳过。
+              </template>
+              <template v-else>
+                行既没 ASIN、活动名里也认不出父 SKU。
+              </template>
               另外 <strong>{{ mtAsinExactCount }}</strong> 行会按父体子体建（不是 ASIN 一对一）。
             </span>
             <button @click="fillMissingAsin" :disabled="mtFillingAsin"
@@ -1286,6 +1293,28 @@
                   </div>
                 </td>
                 <td class="p-3">
+                  <!-- 「投放产生 ASIN」维度：ASIN 列是**被投放的** ASIN（多半是对手的），
+                       建活动时真正进广告组的是自家商品，所以两行都显示，
+                       否则用户只看到 ASIN 有值，却不知道广告组里其实没商品 -->
+                  <template v-if="mtDimension === 'asin'">
+                    <span v-if="asinOf(r)" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700"
+                          title="这一行要投放的 ASIN（可能是对手的）">
+                      {{ asinOf(r) }}
+                    </span>
+                    <span v-else class="text-slate-300">-</span>
+                    <div v-if="ownProductsOf(r).length"
+                         class="mt-1 text-[10px] leading-tight text-emerald-700"
+                         :title="'广告组里放这些自己的商品：' + ownProductsOf(r).map(p => p.msku + ' / ' + p.asin).join('、')">
+                      ↳ 自家 {{ skuOf(r) || ownProductsOf(r)[0].msku }}
+                      <span class="font-sans">· {{ ownProductsOf(r).length }} 子体</span>
+                    </div>
+                    <div v-else
+                         class="mt-1 text-[10px] leading-tight text-rose-600 font-semibold cursor-help"
+                         title="活动名里认不出父 SKU，广告组会没有任何商品 —— 亚马逊会把活动标成「不完整」。请先同步该店商品库，或改用「手动选父 SKU」">
+                      ⚠ 认不出自家商品
+                    </div>
+                  </template>
+                  <template v-else>
                   <span v-if="asinOf(r)" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700"
                         :title="'MSKU: ' + (mskuOf(r) || '-')">
                     {{ asinOf(r) }}
@@ -1300,10 +1329,11 @@
                     {{ skuOf(r) }}<span class="text-[10px] font-sans"> · {{ childrenOf(r).length }}子体</span>
                   </span>
                   <span v-else class="text-slate-300" title="活动名里认不出父 SKU（可能是手工命名的活动），先「载入本地商品库」再试">-</span>
+                  </template>
                 </td>
                 <td v-if="mtDimension === 'asin'" class="p-3 text-center">
-                  <input type="checkbox" v-model="r.target_asin" :disabled="!asinOf(r)"
-                         class="accent-blue-600 w-4 h-4" :title="asinOf(r) ? '把 ' + asinOf(r) + ' 作为商品投放' : '该行没有 ASIN'" />
+                  <input type="checkbox" v-model="r.target_asin" :disabled="!rowTargetable(r)"
+                         class="accent-blue-600 w-4 h-4" :title="rowTargetable(r) ? '把 ' + asinOf(r) + ' 作为商品投放' : '这一行认不出自家商品，建出来会是不完整活动'" />
                 </td>
                 <td class="p-3 text-center text-slate-500">{{ r.match_type || '-' }}</td>
                 <td class="p-3 text-right text-slate-600">{{ fmt(r.impressions) }}</td>
@@ -4310,10 +4340,10 @@
           }
           return '';
         };
-        /* ---- 活动名 → 父 SKU → 子体：ASIN 抓不到时的兜底 ----
-           赛狐的「活动 → 广告商品」接口（multiple/adProduct/getAdProductList）
-           现在对任何店铺都返回 360000，搜索词行拿不到 ASIN，按行建广告会直接
-           卡死。但活动名里几乎都带父 SKU（`tt80_高尔夫练习毯_高客单_20261014`），
+        /* ---- 活动名 → 父 SKU → 子体：ASIN 缺失时的兜底 ----
+           赛狐的「活动 → 广告商品」映射偶尔会拿不到（活动刚建、报表还没回写、
+           或该店铺商品库没同步），搜索词行就是空的，按行建广告会直接卡死。
+           但活动名里几乎都带父 SKU（`tt80_高尔夫练习毯_高客单_20261014`），
            本地商品库又有 父SKU → 子体(asin/msku) 的完整映射，所以按活动名反查。
 
            索引必须带 shop_id：不同店铺可能有同名父 SKU，混在一起会投错商品。 */
@@ -4372,8 +4402,39 @@
           const p = productOf(r);
           return (p && Array.isArray(p.children)) ? p.children : [];
         };
-        // 这一行能不能建活动：有 ASIN 走一对一，没 ASIN 但有父 SKU 就铺该父体子体
-        const rowTargetable = (r) => !!(asinOf(r) || skuOf(r));
+        /* 这一行建活动时，广告组里到底放哪些「自己的商品」。
+
+           ⚠️ 「投放产生 ASIN」维度里，ASIN 列是**被投放的 ASIN**（多半是对手的），
+           不是自己的商品。以前直接拿它当 Product Ad 发出去，结果 products[].sku
+           是空的（mskuOf 在自家商品库里当然查不到对手的 ASIN），广告组里一个商品
+           都没有 → 亚马逊判 CAMPAIGN_INCOMPLETE（不完整）。实测那两个新建活动
+           查广告商品都是 0 条。所以这个维度必须从来源活动名认父 SKU，再铺它的子体。 */
+        const ownProductsOf = (r) => {
+          if (!r) return [];
+          if (mtDimension.value === 'asin') {
+            // 报表自带「自家商品」（由「活动 → 广告商品」映射回来的 asin/msku）时
+            // 直接用，这样广告组里只有一个商品，是真正的 ASIN 一对一投放
+            const msku = String(r.msku || '').trim();
+            const asin = String(r.asin || '').trim().toUpperCase();
+            if (msku && ASIN_RE.test(asin)) return [{ msku, asin }];
+            // 映射拿不到时退回「活动名 → 父 SKU → 子体」，铺该父体全部子体
+            return childrenOf(r)
+              .map(c => ({
+                msku: String(c.msku || '').trim(),
+                asin: String(c.asin || '').trim().toUpperCase()
+              }))
+              .filter(p => p.msku && p.asin);
+          }
+          const msku = mskuOf(r);
+          const asin = asinOf(r);
+          return (msku && asin) ? [{ msku, asin }] : [];
+        };
+        // 这一行能不能建活动：
+        //  · ASIN 维度：既要有要投的 ASIN，也要能定位自己的商品（否则建出来是「不完整」）
+        //  · 搜索词维度：有 ASIN 走一对一，没 ASIN 但有父 SKU 就铺该父体子体
+        const rowTargetable = (r) => mtDimension.value === 'asin'
+          ? !!(asinOf(r) && ownProductsOf(r).length)
+          : !!(asinOf(r) || skuOf(r));
         // 「手动选父 SKU」下拉的候选：选了店铺就只列该店；没选店铺（全部店铺）
         // 时按父 SKU 去重，避免同名父 SKU 在列表里重复出现。
         const mtTargetProducts = computed(() => {
@@ -4398,9 +4459,11 @@
         // 有 ASIN → 一对一投这个 ASIN；没有 ASIN 但有父 SKU → 铺该父体的子体
         const mtAutoTargetableCount = computed(() =>
           mtSelected.value.filter(r => rowTargetable(r)).length);
-        // 有 ASIN 的行数（用于区分「精确到 ASIN」和「只能到父体」两种精度）
+        // 真正「一个 ASIN 对一个商品」的行数（自家商品只有一个子体）。
+        // 不能用「有没有 ASIN」判断：ASIN 维度里每行都有 ASIN，但那是被投放的
+        // 对手 ASIN，自家商品可能一个都没认出来。
         const mtAsinExactCount = computed(() =>
-          mtSelected.value.filter(r => !!asinOf(r)).length);
+          mtSelected.value.filter(r => ownProductsOf(r).length === 1).length);
         // 勾选了、但既没有 ASIN 也推断不出父 SKU 的行数：>0 时按钮会被禁用
         const mtAsinMissingCount = computed(() =>
           Math.max(0, mtSelected.value.length - mtAutoTargetableCount.value));
@@ -4414,6 +4477,11 @@
           if (!mtSelected.value.length) return '请先勾选搜索词';
           if (mtTargetMode.value === 'sku') return mtTargetSku.value ? '' : '请先选择目标父 SKU';
           if (mtAutoTargetableCount.value > 0) return '';
+          if (mtDimension.value === 'asin') {
+            return `勾选的 ${mtSelected.value.length} 行认不出「自己的商品」——`
+              + '活动名里没有可识别的父 SKU，建出来会是「不完整」活动。'
+              + '请先在「同步与 Cookie 设置」同步该店商品库，或改用「手动选父 SKU」';
+          }
           return `勾选的 ${mtSelected.value.length} 行既没有 ASIN，活动名里也认不出父 SKU；`
             + '请先「载入本地商品库」，或改用「手动选父 SKU」';
         });
@@ -4904,37 +4972,31 @@
           const built = selected.map(r => {
             const cname = finalNameForRow(r);
             if (auto) {
-              // 按行投放：有 ASIN 就只放这一个（Product Ad 一对一，不铺全子体）
-              const asin = asinOf(r);
-              if (asin) {
-                const msku = mskuOf(r);
-                return {
-                  ...budget,
-                  parent_sku: msku || asin,
-                  product_name: msku || asin,
-                  children: [{ msku, asin }],
-                  products: [{ msku, asin }],
-                  campaign_name: cname,
-                  group_name: cname,
-                  keywords: kwOf(r),
-                  asins: asinsOf([r])
-                };
-              }
-              // 没有 ASIN：退到「活动名推断出的父体」，铺它的全部子体。
-              // 否则这一行会被直接丢掉，用户勾了词却建不出活动。
+              // 广告组商品一律取「自己的商品」：ASIN 维度从来源活动名认父体，
+              // 搜索词维度用该行成交的自家商品。认不出就不建——宁可少建一个，
+              // 也不要在赛狐里留一个没有商品的「不完整」活动。
+              const own = ownProductsOf(r);
+              if (!own.length) return null;
+              const isAsinDim = mtDimension.value === 'asin';
+              const kws = kwOf(r);
+              const tgs = asinsOf([r]);
+              // ASIN 维度只有商品投放（没有关键词），既没勾「投 ASIN」又没别的投放，
+              // 建出来同样是不完整的空活动，直接跳过
+              if (!kws.length && !tgs.length) return null;
               const prod = productOf(r);
-              const kids = (prod && Array.isArray(prod.children)) ? prod.children : [];
-              if (!prod || !kids.length) return null;
+              const label = isAsinDim
+                ? (skuOf(r) || (prod && prod.parent_sku) || own[0].msku)
+                : (mskuOf(r) || own[0].msku || asinOf(r));
               return {
                 ...budget,
-                parent_sku: prod.parent_sku,
-                product_name: prod.product_name || prod.parent_sku,
-                children: kids.map(c => ({ msku: c.msku, asin: c.asin })),
-                products: kids.map(c => ({ msku: c.msku, asin: c.asin })),
+                parent_sku: label,
+                product_name: (prod && prod.product_name) || label,
+                children: own,
+                products: own,
                 campaign_name: cname,
                 group_name: cname,
-                keywords: kwOf(r),
-                asins: asinsOf([r])
+                keywords: kws,
+                asins: tgs
               };
             }
             return {
@@ -5854,7 +5916,7 @@
           MATCH_TYPE_OPTIONS, mtMatchTypes, toggleMatchType, mtMatchSummary,
           mtAsinBid, mtAsinTargetCount, mtAllAsinTargeted, toggleAllAsinTargets,
           mtTargetMode, mtTargetReady, mtAutoTargetableCount, mtAsinExactCount, mskuOf, mtTargetProducts,
-          skuOf, productOf, childrenOf, rowTargetable,
+          skuOf, productOf, childrenOf, ownProductsOf, rowTargetable,
           mtAsinMissingCount, mtBlockedReason, fillMissingAsin, mtFillingAsin, mtFillMsg,
           mtNameTemplate, mtNameMode, mtNameMatchMode, mtNameOverrides,
           nameKeyOf, nameForRow, finalNameForRow, isNameOverridden,

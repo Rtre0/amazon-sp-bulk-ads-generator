@@ -68,7 +68,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.19.0"
+__version__ = "2.19.1"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -1726,13 +1726,19 @@ def create_manual_via_api(req: ManualAdCreateRequest):
             raw_products = campaign.get("products")
             if raw_products is None:
                 raw_products = campaign.get("children", []) or []
-            products = [
-                {
-                    "sku": p.get("sku") or p.get("msku", ""),
-                    "asin": p.get("asin", ""),
-                }
-                for p in raw_products
-            ]
+            # 广告组商品：SKU 为空赛狐就建不出 Product Ad，结果是活动建出来了、
+            # 广告组里却没有商品 —— 亚马逊标 CAMPAIGN_INCOMPLETE（「不完整」）。
+            # 实测这样建的两个活动，查广告商品都是 0 条。
+            # 所以这里先过滤掉残缺项，空的话下面直接报错跳过，不往赛狐写脏数据。
+            products: List[Dict[str, str]] = []
+            _seen_prod = set()
+            for p in raw_products:
+                sku = str(p.get("sku") or p.get("msku") or "").strip()
+                asin = str(p.get("asin") or "").strip().upper()
+                if not sku or (sku, asin) in _seen_prod:
+                    continue
+                _seen_prod.add((sku, asin))
+                products.append({"sku": sku, "asin": asin})
             # 手动 ASIN 商品投放（与 Bulk 用的是同一批 ASIN）
             asins = [
                 a for a in (str(x).strip().upper() for x in (campaign.get("asins") or []))
@@ -1768,6 +1774,18 @@ def create_manual_via_api(req: ManualAdCreateRequest):
                                     False, [], targetings))
             if not submissions:
                 submissions.append((cname, True, [], []))
+
+            # 广告组里没有商品的活动一定是「不完整」，建了等于给用户埋雷
+            if not products:
+                results.append({
+                    "campaign_name": cname,
+                    "success": False,
+                    "errors": [
+                        "广告组里没有商品（SKU / ASIN 为空），赛狐会建出一个「不完整」活动，"
+                        "已跳过。请确认这一行能认出自己的父 SKU，且该店商品库已同步"
+                    ],
+                })
+                continue
 
             for sub_name, kw_target, kws, tgs in submissions:
                 payload = sf.build_manual_ad_payload(
