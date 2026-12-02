@@ -1445,6 +1445,11 @@
               </button>
             </div>
           </div>
+          <div v-if="pcCookieMismatch" class="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[11px] text-rose-700 leading-5">
+            ⚠️ 当前 Cookie 账号<strong>不包含「{{ pcCookieMismatch }}」</strong>。
+            本地库还能检索，但往赛狐建活动会失败（没有店铺访问权限）。
+            请到「同步与 Cookie 设置」切到对应账号，或点「🔄 检测账号」重新核对。
+          </div>
           <p class="mt-2 text-[11px] text-slate-400 leading-5">
             多个词用空格或逗号分隔，命中任意一个词即入选；只匹配日文原标题，不查中文品名。
             是不是想要的商品，看结果里的图片就能分辨。
@@ -1565,11 +1570,35 @@
               </div>
             </div>
           </div>
+          <!-- 上次创建的全部失败项：逐条列出，不再只显示第一条 -->
+          <div v-if="pcFailures.length" class="mx-4 mt-3 rounded-lg border border-rose-200 bg-rose-50/70 overflow-hidden">
+            <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-rose-200">
+              <div class="text-xs font-bold text-rose-800">
+                创建失败 {{ pcFailures.length }} 项 · 全部原因如下
+              </div>
+              <button @click="pcCopyFailures"
+                      class="px-2.5 py-1 border border-rose-300 bg-white hover:bg-rose-100 rounded text-[11px] font-semibold text-rose-700">
+                复制全部原因
+              </button>
+            </div>
+            <div class="max-h-52 overflow-auto divide-y divide-rose-100">
+              <div v-for="(f, i) in pcFailures" :key="i" class="px-3 py-2 text-[11px] leading-5">
+                <div class="font-semibold text-rose-900">{{ i + 1 }}. {{ f.campaign_name }}</div>
+                <div class="text-rose-700 whitespace-pre-wrap break-all">{{ f.reason }}</div>
+              </div>
+            </div>
+            <div class="px-3 py-1.5 bg-rose-100/60 text-[10px] text-rose-700">
+              修好后重新点「接口直推创建」即可；成功的活动不会重复列出。
+            </div>
+          </div>
           <div class="max-h-[620px] overflow-auto">
             <table class="w-full text-xs min-w-[1280px]">
               <thead class="sticky top-0 bg-slate-100 text-slate-600 z-10 border-b border-slate-200">
                 <tr>
-                  <th class="p-2.5 w-10 text-center"></th>
+                  <th class="p-2.5 w-10 text-center">
+                    <input type="checkbox" :checked="pcAllSelected" @change="togglePcAll"
+                           class="accent-blue-600 w-4 h-4 cursor-pointer" title="全选 / 取消全选" />
+                  </th>
                   <th class="p-2.5 w-16 text-center">图片</th>
                   <th class="p-2.5 text-left whitespace-nowrap">父 SKU</th>
                   <th class="p-2.5 text-center whitespace-nowrap">
@@ -5379,7 +5408,7 @@
         const pcJa = ref('');
         const pcEx = ref('');
         const pcTitleTerms = ref('');        // 检索框：日文标题词，空格 / 逗号分隔
-        const pcBulkKeyword = ref('ちゃぶ台'); // 结果区「统一投放词」，可批量填到所选行
+        const pcBulkKeyword = ref('');       // 结果区「统一投放词」默认空，用户自己填
         const pcShopId = ref('');            // 必选：先选店铺
         const pcMatchTypes = ref(['exact']);
         const pcBid = ref(15);
@@ -5390,6 +5419,8 @@
         const DEFAULT_PC_NAME_TPL = '{父SKU}{品名}-{广告类型}-{匹配类型}{投放词}_{日期}';
         const pcNameTpl = ref(DEFAULT_PC_NAME_TPL);
         const pcRows = ref([]);              // 匹配结果（父体粒度）
+        // 上次接口直推的全部失败项：{ campaign_name, reason, raw }
+        const pcFailures = ref([]);
         const pcLoading = ref(false);
         const pcSaving = ref(false);
         const pcCreating = ref(false);
@@ -5412,6 +5443,22 @@
         const pcShopLabel = computed(() => {
           const s = sortedDbShops.value.find(x => String(x.shop_id) === String(pcShopId.value));
           return s ? String(s.shop_name || s.shop_id) : String(pcShopId.value || '');
+        });
+        // 当前 Cookie 账号是否覆盖这家店：账号池记录优先，接口探测兜底。
+        // 赛狐一个 Cookie 只对应一批店铺，串号时建活动必失败，要在点创建前就说清楚。
+        const pcCookieMismatch = computed(() => {
+          if (!pcShopId.value) return '';
+          const s = sortedDbShops.value.find(x => String(x.shop_id) === String(pcShopId.value));
+          const label = s ? displayNameOfDbShop(s) : String(pcShopId.value);
+          const active = accounts.value.find(a => a.active);
+          if (active && active.shops && active.shops.length) {
+            const ok = active.shops.some(x => String(x.shop_id) === String(pcShopId.value));
+            return ok ? '' : label;
+          }
+          if (!shopAccess.value || !shopAccess.value.ok) return '';
+          const hit = (shopAccess.value.missing || [])
+            .find(m => String(m.shop_id) === String(pcShopId.value));
+          return hit ? (hit.shop_name || hit.shop_id) : '';
         });
         const pcAdLoading = computed(() =>
           !!(pcShopLabel.value && (adCoverageMeta.value[pcShopLabel.value] || {}).loading));
@@ -5443,14 +5490,42 @@
             String(r.shop_name || '').toLowerCase().includes(q));
         });
 
+        /* 把赛狐 / 后端的原始错误翻译成能照着做的提示；没收录的保留原文，不吞信息。 */
+        const PC_FAILURE_HINTS = [
+          [/Cookie|登录态|2001/i, '赛狐登录态失效：到「同步与 Cookie 设置」重新导入 Cookie 后再试'],
+          [/没有店铺访问权限|360000/, '当前 Cookie 账号不含这家店（赛狐报「没有店铺访问权限」）：到「同步与 Cookie 设置」切到对应账号，或点「检测账号」重新核对'],
+          [/广告组里没有商品|SKU \/ ASIN 为空/, '广告组里没商品：检查该父体的子体是否有 MSKU，本地库是否已同步'],
+          [/名称|已存在|重复|duplicate/i, '活动名可能重复或超限：改一下这一行的「广告活动名称」再建'],
+          [/预算|budget/i, '预算不合法：检查「每日预算」是否为赛狐允许的数值'],
+          [/竞价|bid/i, '竞价不合法：检查关键词竞价 / 默认竞价是否为赛狐允许的数值'],
+          [/投放|target|keyword/i, '关键词 / 商品投放被赛狐拒绝：看下面的原始返回，常见是词过长或匹配类型不支持'],
+          [/网络|network|timeout|fetch/i, '网络或代理异常：稍后重试，确认服务与 Cookie 都正常'],
+        ];
+        const pcFriendlyReason = (raw) => {
+          const s = String(raw || '').trim();
+          if (!s) return '赛狐没有返回错误详情，请稍后重试或到赛狐后台确认';
+          const hit = PC_FAILURE_HINTS.find(([re]) => re.test(s));
+          return hit ? `${hit[1]}｜原始返回：${s}` : s;
+        };
+        const pcCopyFailures = async () => {
+          const text = pcFailures.value.map((f, i) =>
+            `${i + 1}. ${f.campaign_name || '（未提交）'}：${f.raw || f.reason}`).join('\n');
+          try {
+            await navigator.clipboard.writeText(text);
+            showToast('失败原因已复制');
+          } catch (e) {
+            showToast('复制失败，请直接选中文字复制');
+          }
+        };
+
         const applyCategoryFields = (c) => {
           pcName.value = c ? c.name : '';
           pcZh.value = c ? (c.zh_keywords || '') : '';
           pcJa.value = c ? (c.ja_keywords || '') : '';
           pcEx.value = c ? (c.exclude_keywords || '') : '';
-          // 品类库是可选预设：载入后直接填到「检索词」和「统一投放词」里
+          // 品类库只载入检索词；投放词必须用户自己填，默认留空
           pcTitleTerms.value = c ? (c.ja_keywords || '') : '';
-          pcBulkKeyword.value = (c && c.default_keyword) || 'ちゃぶ台';
+          pcBulkKeyword.value = '';
         };
 
         const loadCategories = async () => {
@@ -5562,7 +5637,7 @@
             pcRows.value = (d.rows || []).map(r => {
               const row = {
                 ...r, _shop: r.shop_name || pcShopLabel.value, selected: true,
-                kw: pcBulkKeyword.value.trim() || 'ちゃぶ台', nameEdited: false
+                kw: '', nameEdited: false
               };
               row.campaign_name = pcCampaignName(row, row.kw);
               return row;
@@ -5704,9 +5779,27 @@
           }
         };
 
+        const addPcFailure = (name, raw) => {
+          pcFailures.value.push({ campaign_name: name || '（未提交）',
+                                  raw: String(raw || ''), reason: pcFriendlyReason(raw) });
+        };
+
         const createCategoryViaApi = async () => {
+          pcFailures.value = [];
           const campaigns = buildCategoryCampaigns();
-          if (!campaigns.length) return;
+          if (!campaigns.length) {
+            addPcFailure('（未提交）', '没有可创建的活动：请确认每行都填了投放词，且该父体有可用的子体 MSKU');
+            showToast('没有可创建的活动，失败原因见结果区');
+            return;
+          }
+          // Cookie 与店铺不匹配时直接拦下，不要白跑一轮接口再报 360000
+          if (pcCookieMismatch.value) {
+            addPcFailure(`店铺 ${pcShopId.value}（${campaigns.length} 个活动）`,
+              `当前 Cookie 账号不含「${pcCookieMismatch.value}」，赛狐会返回「没有店铺访问权限」。`
+              + '请到「同步与 Cookie 设置」切换到包含该店铺的账号，或重新检测账号后再建');
+            showToast('当前 Cookie 不是这家店的，失败原因见下方红框');
+            return;
+          }
           const prodCount = campaigns.reduce((s, c) => s + c.products.length, 0);
           if (!window.confirm(
             `即将在赛狐里创建 ${campaigns.length} 个广告活动（每个父体一个），` +
@@ -5723,7 +5816,6 @@
 
           pcCreating.value = true;
           let okCount = 0, failCount = 0;
-          const errs = [];
           try {
             for (const [sid, list] of groups) {
               let res;
@@ -5735,25 +5827,33 @@
                 });
               } catch (e) {
                 failCount += list.length;
-                errs.push(`店铺 ${sid}：${e.message || '网络异常'}`);
+                addPcFailure(`店铺 ${sid}（${list.length} 个活动）`, `网络异常：${e.message || '请求未发出'}`);
                 continue;
               }
               const d = await res.json().catch(() => ({}));
               if (!res.ok) {
                 failCount += list.length;
-                errs.push(`店铺 ${sid}：${d.detail || '请求失败'}`);
+                addPcFailure(`店铺 ${sid}（${list.length} 个活动）`,
+                             `HTTP ${res.status}：${d.detail || d.error || '请求失败'}`);
                 continue;
               }
+              // 每个失败项都进错误集，不再只取第一条、不再截断到 5 条
               (d.results || []).forEach(r => {
                 if (r.success) { okCount++; return; }
                 failCount++;
-                const e0 = (r.errors || [])[0];
-                if (e0) errs.push(`${r.campaign_name}：${e0}`);
+                const raw = (r.errors || []).join('；')
+                  || (r.root_msg ? `code=${r.root_code ?? ''} msg=${r.root_msg}` : '赛狐没有返回错误详情');
+                addPcFailure(r.campaign_name || `(店铺 ${sid} 的活动)`, raw);
               });
+              if (!(d.results || []).length) {
+                failCount += list.length;
+                addPcFailure(`店铺 ${sid}（${list.length} 个活动）`, '接口没有返回任何创建结果');
+              }
             }
-            showToast(`创建完成：成功 ${okCount} 个，失败 ${failCount} 个`);
-            pcMsg.value = `上次创建：成功 ${okCount} 个 / 失败 ${failCount} 个`
-              + (errs.length ? `。失败原因（前 5 条）：${errs.slice(0, 5).join('；')}` : '');
+            pcMsg.value = `上次创建：成功 ${okCount} 个 / 失败 ${failCount} 个，失败明细见下方错误集`;
+            showToast(failCount
+              ? `创建完成：成功 ${okCount} 个，失败 ${failCount} 个 —— 原因见下方红框`
+              : `创建完成：成功 ${okCount} 个`);
           } finally {
             pcCreating.value = false;
           }
@@ -6618,8 +6718,9 @@
           pcTitleTerms, pcBulkKeyword, pcShopId, onPcShopChange,
           splitPcWords, applyPcKeywordToSelected, syncPcRowName, pcCampaignName,
           pcMatchTypes, pcBid, pcDefaultBid, pcBudget, pcNameTpl,
-          pcRows, pcLoading, pcSaving, pcCreating, pcExporting, pcMsg, pcFilter,
-          pcAdLoading, pcAdError, refreshPcAdCoverage,
+          pcRows,           pcFailures, pcCopyFailures, pcFriendlyReason,
+          pcLoading, pcSaving, pcCreating, pcExporting, pcMsg, pcFilter,
+          pcAdLoading, pcAdError, pcCookieMismatch, refreshPcAdCoverage,
           pcSelected, pcAllSelected, pcChildTotal, pcShopCount, pcFilteredRows,
           pcMatchSummary, loadCategories, onCategoryChange, saveCategory, removeCategory,
           togglePcMatchType, matchCategory, togglePcAll, pcCampaignName,
