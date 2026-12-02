@@ -1706,9 +1706,7 @@
             <span class="text-[11px] font-medium text-slate-400 ml-0.5">CNY</span>
           </div>
           <div class="text-[11px] text-slate-500 mt-2">
-            已核销 {{ finSettleTotal.reconciled || 0 }} / {{ finSettleTotal.count || 0 }} 张
-            <span class="text-slate-400">·</span>
-            <span class="cursor-help" title="预留 = 期初余额 + 本期净收入 − 应转账。负数表示这个周期没转出、余额结转下期">未转账结余(推算) {{ finMoney(finSettleTotal.reserve_amount) }}</span>
+            已核销 {{ finSettleTotal.reconciled || 0 }} / {{ finSettleTotal.count || 0 }} 张<span class="text-slate-400 mx-1">·</span><span class="cursor-help" title="预留 = 期初余额 + 本期净收入 − 应转账。负数表示这个周期没转出、余额结转下期">未转账结余(推算) {{ finMoney(finSettleTotal.reserve_amount) }}</span>
           </div>
         </div>
       </section>
