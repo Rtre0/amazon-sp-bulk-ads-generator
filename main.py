@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -229,6 +229,19 @@ class AdCopyPreviewRequest(BaseModel):
     shop_id: str
     start_date: str = ""
     end_date: str = ""
+    refresh: bool = False   # True = 跳过缓存，去赛狐核对最新状态
+
+
+# 广告列表本身一天变化不大，但拉一次要 10 秒左右；同一店铺 / 区间的预览
+# 缓存 5 分钟，避免用户反复点「拉取出单商品」时每次都重跑一轮。
+_AD_COPY_CACHE: Dict[str, Dict[str, Any]] = {}
+_AD_COPY_CACHE_TTL = 300
+_AD_COPY_CACHE_LOCK = threading.Lock()
+
+
+def _ad_copy_cache_key(shop_id: str, start_date: str, end_date: str,
+                       account_id: str = "") -> str:
+    return f"{account_id}|{shop_id}|{start_date}|{end_date}"
 
 
 class AdCopyCreateRequest(BaseModel):
@@ -1966,7 +1979,8 @@ def _ad_copy_campaign_window(end_date: str) -> str:
     return (end - datetime.timedelta(days=89)).isoformat()
 
 
-def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
+def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str,
+                      refresh: bool = False) -> tuple:
     """拉出单父体 + 广告配置，返回 ``(预览数据, 原始活动列表)``。"""
     shop = db.get_shop(shop_id)
     if not shop:
@@ -1977,6 +1991,14 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
             detail="赛狐 Cookie 未配置或已过期，请先在「同步与 Cookie 设置」导入登录态",
         )
 
+    account_id = str(shop.get("account_id") or "")
+    cache_key = _ad_copy_cache_key(shop_id, start_date, end_date, account_id)
+    if not refresh:
+        with _AD_COPY_CACHE_LOCK:
+            cached = _AD_COPY_CACHE.get(cache_key)
+        if cached and time.time() - cached["ts"] < _AD_COPY_CACHE_TTL:
+            return cached["preview"], cached["campaigns"]
+
     parents = db.get_parent_sku_map(shop_id)
     meta = {str(g.get("parent_sku") or ""): g
             for g in db.get_products_grouped_by_parent(shop_id)}
@@ -1985,11 +2007,16 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
         warnings.append("本地库暂无该店铺商品，请先同步商品；出单商品无法归到父 SKU 时不会列出")
 
     cfg_start = _ad_copy_campaign_window(end_date)
+    from core import product_sales as ps
+    orders: List[Dict[str, Any]] = []
+    order_parents: Dict[str, Dict[str, Any]] = {}
+    order_stats: Dict[str, Any] = {}
     campaigns: List[Dict[str, Any]] = []
+    matched_campaigns: List[Dict[str, Any]] = []
     ad_products: List[Dict[str, Any]] = []
     search_rows: List[Dict[str, Any]] = []
-    context = (sf.use_account(str(shop.get("account_id") or ""))
-               if shop.get("account_id") else contextlib.nullcontext())
+    context = (sf.use_account(account_id)
+               if account_id else contextlib.nullcontext())
     try:
         with context:
             if not sf.has_valid_cookies():
@@ -1997,8 +2024,49 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
                     status_code=401,
                     detail="该店铺绑定的赛狐账号没有有效 Cookie，请到「同步与 Cookie 设置」切换账号",
                 )
-            campaigns = sf.fetch_all_campaigns(shop_id, cfg_start, end_date)
-            campaign_ids = [str(c.get("campaignId") or "") for c in campaigns if c.get("campaignId")]
+            # 订单接口很快（通常 <1s），先拿到本次真正关心的父体，避免把全店
+            # 3000+ 条活动的广告商品 / 报表全拉一遍（那要两分钟）。
+            orders = ps.fetch_shop_orders(shop_id, start_date, end_date)
+            order_parents, order_stats = adc.build_order_parents(
+                orders,
+                {**db.get_parent_asin_map(shop_id), **db.get_child_asin_map(shop_id)},
+                parents.keys(),
+                msku_to_parent=db.get_msku_sku_map(shop_id),
+                parent_asin_to_parent=db.get_parent_asin_map(shop_id),
+                sku_prefix_matcher=ps._match_by_sku_prefix,
+            )
+            campaigns = sf.fetch_all_campaigns(shop_id, cfg_start, end_date, page_size=500)
+
+            # 活动名大多带父 SKU / 子 SKU。先按出单父体把活动缩到几十条，
+            # 再拉广告商品和投放报表，耗时从分钟级降到十秒级。
+            name_keys: Dict[str, str] = {}
+            for parent in order_parents:
+                name_keys[parent] = parent
+                for sku in parents.get(parent, []) or []:
+                    name_keys[sku] = parent
+            # 活动名里的 SKU 大小写可能和本地库不同（tt11 / TT11），必须按大写反查
+            name_keys_upper = {k.upper(): v for k, v in name_keys.items()}
+            matched_parents: Set[str] = set()
+            for c in campaigns:
+                hit = adc.parent_from_campaign_name(c.get("name") or "", name_keys.keys())
+                if hit:
+                    matched_campaigns.append(c)
+                    matched_parents.add(name_keys_upper[hit.upper()])
+            campaign_ids = [str(c.get("campaignId") or "") for c in matched_campaigns
+                            if c.get("campaignId")]
+            if not campaign_ids and campaigns:
+                # 活动名完全认不出 SKU 时退回全量，宁可慢也不能静默漏掉广告
+                campaign_ids = [str(c.get("campaignId") or "") for c in campaigns
+                                if c.get("campaignId")]
+                warnings.append("活动名里认不出父 SKU，已退回全量读取，首轮会比较慢")
+            else:
+                missing = sorted(set(order_parents) - matched_parents)
+                if missing:
+                    warnings.append(
+                        f"{len(missing)} 个出单父体的活动名不含 SKU，可能漏读广告："
+                        + "、".join(missing[:8])
+                    )
+
             if campaign_ids:
                 try:
                     ad_products = sf.fetch_ad_products(shop_id, campaign_ids, cfg_start, end_date)
@@ -2013,22 +2081,11 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
                     for row in rows:
                         row["_ad_copy_dimension"] = dim
                         search_rows.append(row)
-            from core import product_sales as ps
-            orders = ps.fetch_shop_orders(shop_id, start_date, end_date)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 - 前端要拿到可操作的失败原因
         raise HTTPException(status_code=502, detail=f"读取赛狐数据失败：{exc}") from exc
 
-    from core import product_sales as ps
-    order_parents, order_stats = adc.build_order_parents(
-        orders,
-        {**db.get_parent_asin_map(shop_id), **db.get_child_asin_map(shop_id)},
-        parents.keys(),
-        msku_to_parent=db.get_msku_sku_map(shop_id),
-        parent_asin_to_parent=db.get_parent_asin_map(shop_id),
-        sku_prefix_matcher=ps._match_by_sku_prefix,
-    )
     index = adc.build_campaign_index(campaigns, ad_products, search_rows, parents)
 
     rows: List[Dict[str, Any]] = []
@@ -2100,6 +2157,8 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
         },
         "warnings": warnings,
     }
+    with _AD_COPY_CACHE_LOCK:
+        _AD_COPY_CACHE[cache_key] = {"ts": time.time(), "preview": preview, "campaigns": campaigns}
     return preview, campaigns
 
 
@@ -2107,7 +2166,7 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
 def preview_ad_copy(req: AdCopyPreviewRequest):
     """按店铺 + 下单区间列出出单父体，以及每个父体下读到的全部广告活动。"""
     start_date, end_date = _ad_copy_range(req.start_date, req.end_date)
-    preview, _ = _ad_copy_snapshot(req.shop_id, start_date, end_date)
+    preview, _ = _ad_copy_snapshot(req.shop_id, start_date, end_date, refresh=req.refresh)
     return preview
 
 
@@ -2186,6 +2245,10 @@ def create_ad_copy(req: AdCopyCreateRequest):
     if created:
         with _AD_COVERAGE_LOCK:
             _AD_COVERAGE_CACHE.pop(req.shop_id, None)
+        with _AD_COPY_CACHE_LOCK:
+            _AD_COPY_CACHE.pop(_ad_copy_cache_key(
+                req.shop_id, start_date, end_date,
+                str(shop.get("account_id") or "")), None)
     return {
         "ok": True,
         "shop_id": req.shop_id,
