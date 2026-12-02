@@ -257,6 +257,71 @@ except urllib.error.HTTPError as exc:
     # 没配 Cookie 的机器上接口会先返回 401，这条用例跳过
     check("空商品活动被拦下（无 Cookie 跳过）", exc.code == 401, f"HTTP {exc.code}")
 
+print("\n[product-categories] 品类库与品类匹配")
+try:
+    with urllib.request.urlopen(f"{API}/api/product-categories", timeout=30) as r:
+        d10 = json.loads(r.read().decode("utf-8"))
+    cats = d10.get("categories") or []
+    check("品类库可读", r.status == 200, f"{len(cats)} 条")
+    check("内置「矮桌」预设存在",
+          any(c.get("name") == "矮桌" for c in cats),
+          str([c.get("name") for c in cats])[:80])
+    preset = next((c for c in cats if c.get("name") == "矮桌"), {})
+    check("预设带默认投放词 ちゃぶ台",
+          preset.get("default_keyword") == "ちゃぶ台",
+          str(preset.get("default_keyword")))
+    check("预设带日文命中词", "ローテーブル" in str(preset.get("ja_keywords")),
+          str(preset.get("ja_keywords"))[:60])
+
+    # 新建 → 覆盖 → 删除（用测试名，跑完清掉，不污染用户的品类库）
+    test_name = "__wb_test_品类__"
+    with post_json(f"{API}/api/product-categories", {
+        "name": test_name,
+        "zh_keywords": "矮桌",
+        "ja_keywords": "ローテーブル",
+        "exclude_keywords": "カバー",
+        "default_keyword": "テスト",
+    }) as r:
+        d11 = json.loads(r.read().decode("utf-8"))
+    check("新建品类成功", r.status == 200 and d11.get("ok") is True, str(r.status))
+    new_id = (d11.get("category") or {}).get("id")
+    check("返回品类 id", bool(new_id), str(new_id))
+
+    # 匹配：不给任何命中词必须 400（否则会把全库商品拉出来）
+    try:
+        post_json(f"{API}/api/product-categories/match", {"zh_keywords": "", "ja_keywords": ""})
+        check("空命中词被拒绝", False, "居然返回 200")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8")
+        check("空命中词被拒绝", exc.code == 400, f"HTTP {exc.code}")
+        check("拒绝原因说明清楚", "命中词" in body, body[:80])
+
+    with post_json(f"{API}/api/product-categories/match", {
+        "zh_keywords": "矮桌", "ja_keywords": "ちゃぶ台,座卓",
+        "exclude_keywords": "カバー,チェア",
+    }) as r:
+        d12 = json.loads(r.read().decode("utf-8"))
+    mrows = d12.get("rows") or []
+    check("品类匹配返回父体", len(mrows) > 0, f"{len(mrows)} 个父体")
+    m0 = mrows[0] if mrows else {}
+    check("父体带子体清单", bool(m0.get("children")), str(m0.get("child_count")))
+    check("父体带命中规则",
+          bool(m0.get("hit_zh") or m0.get("hit_ja")),
+          f"{m0.get('hit_zh')} {m0.get('hit_ja')}")
+    check("父体带店铺归属", bool(m0.get("shop_id")), str(m0.get("shop_id")))
+    check("汇总口径齐全",
+          all(k in (d12.get("summary") or {}) for k in ("parents", "children", "shops")),
+          str(d12.get("summary")))
+
+    if new_id:
+        req = urllib.request.Request(f"{API}/api/product-categories/{new_id}", method="DELETE")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            d13 = json.loads(r.read().decode("utf-8"))
+        left = [c.get("name") for c in (d13.get("categories") or [])]
+        check("删除品类成功", test_name not in left, str(left)[:80])
+except urllib.error.URLError as exc:
+    check("品类接口可达", False, str(exc))
+
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
 print("=" * 78)
