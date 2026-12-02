@@ -1524,7 +1524,7 @@
               <div class="flex items-end gap-1.5">
                 <div>
                   <label class="block text-[10px] font-semibold text-slate-500 mb-1">统一投放词</label>
-                  <input v-model="pcBulkKeyword" placeholder="ちゃぶ台"
+                  <input v-model="pcBulkKeyword"
                          class="w-28 border border-violet-300 bg-violet-50/40 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500" />
                 </div>
                 <button @click="applyPcKeywordToSelected"
@@ -1670,7 +1670,7 @@
                            :title="r.nameEdited ? '已手动改名，统一填充投放词时不会覆盖' : '可以改成任意活动名'" />
                   </td>
                   <td class="p-2.5 text-left">
-                    <input v-model="r.kw" @change="syncPcRowName(r)" placeholder="例：ちゃぶ台"
+                    <input v-model="r.kw" @input="syncPcRowName(r)"
                            class="w-28 border border-violet-300 bg-violet-50/40 rounded px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-violet-500" />
                   </td>
                   <td class="p-2.5 text-center tabular-nums font-semibold text-slate-700">{{ r.child_count }}</td>
@@ -5595,7 +5595,7 @@
           }
         };
 
-        const togglePcMatchType = (v) => {
+        const togglePcMatchType = async (v) => {
           const cur = pcMatchTypes.value.slice();
           const i = cur.indexOf(v);
           if (i >= 0) {
@@ -5606,6 +5606,9 @@
           }
           pcMatchTypes.value = MATCH_TYPE_OPTIONS
             .filter(o => cur.includes(o.value)).map(o => o.value);
+          // 活动名里带匹配类型，勾选一变就立刻重算（手动改过的名字不动）
+          await nextTick();
+          pcRows.value.forEach(r => syncPcRowName(r));
         };
 
         const onPcShopChange = () => {
@@ -5632,11 +5635,11 @@
             });
             const d = await res.json().catch(() => ({}));
             if (!res.ok) { showToast(d.detail || '检索失败'); return; }
-            // 默认全选；每行的投放词和活动名都给默认值，之后可以逐行改
+            // 默认不勾选：让用户先看清楚再选；投放词和活动名给默认值，之后逐行改
             // _shop 用原始 shop_name，和自动广告的 adCoverage 缓存 key 对齐
             pcRows.value = (d.rows || []).map(r => {
               const row = {
-                ...r, _shop: r.shop_name || pcShopLabel.value, selected: true,
+                ...r, _shop: r.shop_name || pcShopLabel.value, selected: false,
                 kw: '', nameEdited: false
               };
               row.campaign_name = pcCampaignName(row, row.kw);
