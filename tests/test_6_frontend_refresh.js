@@ -338,12 +338,19 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   vm.acRows[0].campaigns[0].selected = true;
   const originalConfirm = window.confirm;
   window.confirm = () => true;
-  delayAdCopyPreview = true;  // 模拟刷新预览很慢
+  delayAdCopyPreview = true;  // 若还自动重拉，这里会明显变慢
+  const previewCallsBefore = fetchLog.filter(u => u.endsWith('/api/ad-copy/preview')).length;
   const pending = vm.createAdCopies();
   await sleep(40);
   check('创建请求返回后按钮立即恢复', vm.acCopying === false);
   await pending;
-  check('后台刷新不阻塞按钮', vm.acCopying === false);
+  await sleep(280);
+  check('复制后不再自动重拉订单/广告/报表',
+        fetchLog.filter(u => u.endsWith('/api/ad-copy/preview')).length === previewCallsBefore);
+  check('仍可继续操作（按钮未锁死）', vm.acCopying === false);
+  const refreshBtn = [...window.document.querySelectorAll('button')]
+    .find(b => b.textContent.includes('刷新赛狐状态'));
+  check('提供手动刷新入口', !!refreshBtn);
   window.confirm = originalConfirm;
   delayAdCopyPreview = false;
 
