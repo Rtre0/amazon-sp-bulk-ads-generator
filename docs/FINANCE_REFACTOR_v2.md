@@ -1,8 +1,29 @@
-# 财务核算重构 · 接口方案（待确认）
+# 财务核算重构 · 接口方案（已实施）
 
 > 版本：v2 · 2026-12-02
-> 状态：**Step 1 接口调研完成，等确认后再动代码**
+> 状态：**已于 v2.18.0 实施完成**（两张表 + 双视图前端 + 旧数据迁移 + 82 项验收测试）
 > 本文只讲「数据从哪个接口来、字段怎么映射、哪些拿不到」，不含 UI 与表结构细节。
+
+## 实施结果（2026-12-02）
+
+| 项 | 结果 |
+| --- | --- |
+| 月度利润数据源 | `finAmz/shopSummary/queryPage`，`startTime=endTime=YYYYMM`，返回 `bizDate` 即自然月 |
+| 结算对账数据源 | `settlementSummary/selectGroupPage`，一行一张 Settlement ID |
+| 在途资金 | `settlement/getSettlementBoard`，未结算 + 延迟交易 |
+| 表结构 | `monthly_profit_records`（UNIQUE shop_id+biz_month）/ `settlement_reconciliations`（UNIQUE shop_id+settlement_id） |
+| 旧表 | `finance_period_summary` 只读保留，手动成本由 `migrate_legacy_costs()` 搬走（不覆盖已存在） |
+| 店铺覆盖 | 16 家中 6 家有数据（三头牛/利达/周志成/无量/泽泽利塔/猛男科技），其余 10 家两个接口都返回空 = 权限问题 |
+| 验收 | 全量 614 项通过，其中财务 v2 专项 82 项 |
+
+**实施中修正的两个口径问题**
+
+1. `accountNetIncome` 含期初余额，不能当本期净收入。改为 `accountIncome + accountRefund + accountExpenditure`。
+2. `other_fees` 必须从 `collection` 倒减，不能从 `expensesSumFee` 倒减。
+   `incomeSumFee` 里埋着积分成本（`costOfPointsGranted`，负数）这类不单列的费用项，
+   按支出合计倒减会让列相加与平台净收入差一截（实测猛男科技差 10,489）。
+
+---
 
 ---
 
