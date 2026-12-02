@@ -46,7 +46,7 @@ run_py () {
 }
 
 echo "==================================================================="
-echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.18.0)"
+echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.19.0)"
 echo "==================================================================="
 
 for f in tests/test_1_noun_matching.py tests/test_2_end_to_end.py \
@@ -54,7 +54,8 @@ for f in tests/test_1_noun_matching.py tests/test_2_end_to_end.py \
          tests/test_5_v7_quantity_and_rematch.py tests/test_8_ad_coverage.py \
          tests/test_9_shop_daily.py tests/test_10_product_sales.py \
          tests/test_11_portfolio.py tests/test_12_campaign_site.py \
-         tests/test_13_finance.py tests/test_14_finance_v2.py; do
+         tests/test_13_finance.py tests/test_14_finance_v2.py \
+         tests/test_15_asin_fallback.py; do
   run_py "$f"
 done
 
