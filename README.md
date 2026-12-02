@@ -3,13 +3,13 @@
 > 亚马逊 SP 广告投放工作台：**赛狐 ERP 数据进来 → 商品与搜索词分析 → 自动广告、手动广告批量开出来**。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v2.19.0-2f81f7">
+  <img alt="version" src="https://img.shields.io/badge/version-v2.19.1-2f81f7">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python\&logoColor=white">
   <img alt="vue" src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs\&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-637%20assertions-success">
+  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-639%20assertions-success">
 </p>
 
-> **当前版本 v2.19.0 · 2026-12-02**
+> **当前版本 v2.19.1 · 2026-12-02**
 > v2.7.0 起把 GitHub 上停留在 **v10.0.0（2026-10-30）** 的仓库补齐到最新；
 > v2.8.0 增加店铺命名与按名字排序，修掉「查询并同步」按钮无响应；
 > v2.9.0 增加平滑调价（低价多涨、高价少涨）并统一了整站视觉；
@@ -24,7 +24,8 @@
 > v2.16.1 修好登录失效时把「读不到」显示成「未开 / 0 单」的问题，读不到就显示「—」。
 > v2.17.0 新增「💰 财务核算」：自动抓亚马逊结算账单，填成本、设汇率就能看到净利润与利润率；
 > v2.18.0 把它拆成「月度利润核算」和「结算回款对账」两个视图，按自然月算利润不再拿结算周期硬拼；
-> v2.19.0 修好搜索词抓不到 ASIN 时开不了手动广告的问题（改从活动名认父 SKU），并让活动名自动带日期，同一个词可以隔天再开。
+> v2.19.0 修好搜索词抓不到 ASIN 时开不了手动广告的问题（改从活动名认父 SKU），并让活动名自动带日期，同一个词可以隔天再开；
+> v2.19.1 修好「活动建出来了但赛狐标不完整」——「投放产生 ASIN」维度以前把对手的 ASIN 当自己的广告商品发出去，广告组里其实没有商品。
 
 ## 文档
 
@@ -277,9 +278,9 @@ python main.py
 
 | 项 | 值 |
 | --- | --- |
-| 当前版本 | `v2.19.0`（健康检查里可看到版本号） |
+| 当前版本 | `v2.19.1`（健康检查里可看到版本号） |
 | GitHub 上一版 | `v10.0.0`，2026-10-30，无 tag / 无 Release |
-| 验收测试 | `bash tests/run_all.sh` → **637 项全过** |
+| 验收测试 | `bash tests/run_all.sh` → **639 项全过** |
 | 变更记录 | [CHANGELOG.md](CHANGELOG.md) |
 
 > 版本编号说明：`v1 ~ v10` 是早期「Excel 出表」版本线；v2.x 是重构后按功能重新编号的
