@@ -796,6 +796,26 @@ def campaigns_missing_asin(shop_id: str, report_date: str) -> List[str]:
     return [r["campaign_id"] for r in rows]
 
 
+def campaign_names_missing_asin(shop_id: str, report_date: str) -> Dict[str, str]:
+    """``{campaign_id: campaign_name}``，只含 ASIN 为空的行。
+
+    用途：「活动 → 广告商品」接口挂掉时，用活动名反查父 SKU 来兜底补 ASIN。
+    """
+    conn = get_conn()
+    rows = conn.execute(
+        """
+        SELECT campaign_id, MAX(campaign_name) AS campaign_name
+          FROM ad_search_terms_daily
+         WHERE shop_id = ? AND report_date = ?
+           AND (asin IS NULL OR asin = '')
+           AND campaign_id <> ''
+         GROUP BY campaign_id
+        """,
+        (shop_id, report_date),
+    ).fetchall()
+    return {r["campaign_id"]: (r["campaign_name"] or "") for r in rows}
+
+
 def count_missing_asin(shop_id: str, report_date: str) -> int:
     """某店某天 ASIN 为空的行数。"""
     conn = get_conn()

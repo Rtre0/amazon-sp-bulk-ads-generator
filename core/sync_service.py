@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -34,6 +35,101 @@ from core.translator import noun_matcher
 # 单次请求携带的 campaignId 上限。
 # 一个店铺可能有数百个活动，一次性塞进请求体会超限/超时，必须分批。
 CAMPAIGN_BATCH_SIZE = 50
+
+# 活动名切词用的分隔符：下划线 / 连字符 / 空格 / 长音符 / 中英文逗号 / 斜杠
+_NAME_SPLIT = re.compile(r"[\s_\-ー,，/]+")
+#: 纯数字片段。库里存在 `12`/`309` 这类纯数字父 SKU，而活动名里的日期
+#: （`2025/8/26 11:49:46`）切出来全是数字，不设限就会把日期当 SKU 投错商品。
+_PURE_NUM = re.compile(r"^\d+$")
+
+
+# ---------------------------------------------------------------------------
+# ASIN 兜底：活动名 → 父 SKU → 本地商品库
+# ---------------------------------------------------------------------------
+def _sku_index(shop_id: str) -> Dict[str, Dict[str, Any]]:
+    """``父SKU(小写) → {"parent_sku": 原名, "children": [{msku, asin}]}``。
+
+    数据来自本地商品库（每周同步一次），不依赖网络。
+    """
+    idx: Dict[str, Dict[str, Any]] = {}
+    for p in db.get_products_grouped_by_parent(shop_id):
+        sku = str(p.get("parent_sku") or "").strip()
+        if not sku:
+            continue
+        kids = [{"msku": c.get("msku") or "", "asin": c.get("asin") or ""}
+                for c in (p.get("children") or []) if c.get("asin")]
+        if kids:
+            idx[sku.lower()] = {"parent_sku": sku, "children": kids}
+    return idx
+
+
+def infer_parent_sku(campaign_name: str, idx: Dict[str, Dict[str, Any]]) -> str:
+    """从活动名里认父 SKU，认不出返回空串。
+
+    活动名基本都是 ``tt80_高尔夫练习毯_高客单_20261014`` 这种格式，SKU 在最前面。
+    两条规则保证「宁可认不出，也不认错」：
+
+    1. **先按连字符拼回**：切词会把 `YK-2UVC-TQ72` 拆成 `YK`/`2UVC`/`TQ72`，
+       所以先用 2~4 个相邻片段用 `-` 拼起来试，长的优先（最具体）。
+    2. **纯数字片段只在首位才算**：`4元组 2025/8/26 11:49:46` 这种垃圾活动名
+       会切出一堆数字，而库里真有 `12`/`309` 这类纯数字父 SKU，放行就会投错商品。
+    """
+    name = str(campaign_name or "")
+    if not name or not idx:
+        return ""
+    toks = [t for t in _NAME_SPLIT.split(name) if t]
+
+    for n in (4, 3, 2):
+        for i in range(len(toks) - n + 1):
+            hit = idx.get("-".join(toks[i:i + n]).lower())
+            if hit:
+                return str(hit["parent_sku"])
+
+    for i, tok in enumerate(toks):
+        if i and _PURE_NUM.match(tok):
+            continue
+        hit = idx.get(tok.lower())
+        if hit:
+            return str(hit["parent_sku"])
+    return ""
+
+
+def infer_asin_map(
+    shop_id: str,
+    campaign_names: Dict[str, str],
+    idx: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Dict[str, Dict[str, str]]:
+    """``campaignId → {asin, msku}``，只填「父体只有一个子体」的活动。
+
+    父体有多个子体时**不猜**：广告投错 ASIN 是要花钱的。这种情况留给前端
+    按「父 SKU 铺全子体」处理，语义正确且不丢行。
+
+    ``idx`` 可由调用方传入复用：补 90 天历史时按天调用，每次都重查商品库
+    等于 90 次全表扫描。
+    """
+    if idx is None:
+        idx = _sku_index(shop_id)
+    if not idx:
+        return {}
+    out: Dict[str, Dict[str, str]] = {}
+    for cid, name in (campaign_names or {}).items():
+        sku = infer_parent_sku(name, idx)
+        if not sku:
+            continue
+        kids = idx.get(sku.lower(), {}).get("children") or []
+        if len(kids) == 1:
+            out[str(cid)] = {"asin": kids[0]["asin"], "msku": kids[0]["msku"]}
+    return out
+
+
+#: 「广告商品映射接口不可用」的特征串。
+#: 实测 2026-12 起 ``multiple/adProduct/getAdProductList`` 对任何店铺都返回
+#: ``360000``，属于接口级故障，重试没有意义，直接切活动名兜底。
+_AD_PRODUCT_DEAD_MARKS = ("360000", "没有店铺访问权限", "广告商品映射接口返回")
+
+
+def _ad_product_api_dead(err: str) -> bool:
+    return any(m in (err or "") for m in _AD_PRODUCT_DEAD_MARKS)
 
 
 def _fetch_ad_products_retry(
@@ -49,6 +145,8 @@ def _fetch_ad_products_retry(
     就都没有 ASIN（实测 2026-11-14：10-20 起连续 24 天 ASIN 全空）。
     以前异常被吞掉，前端只看到「0 个 ASIN」和两个灰按钮，查不出原因。
     所以这里重试 + 把最后一次错误返回给调用方记录。
+
+    接口级故障（``360000``）不重试：重试也还是这个结果，白等 2.4 秒/批。
 
     Returns:
         ``(rows, error_message)``；成功时 error 为空串。
@@ -67,6 +165,8 @@ def _fetch_ad_products_retry(
             )
         except Exception as exc:  # noqa: BLE001 - 统一转成可读错误
             last_err = f"{target_date} 广告产品映射失败：{exc}"
+            if _ad_product_api_dead(last_err):
+                break                      # 接口级故障，重试没意义
             if i < attempts - 1:
                 time.sleep(0.8 * (i + 1))   # 0.8s → 1.6s 退避
     return [], last_err
@@ -99,6 +199,8 @@ def fill_missing_asin(
     total_campaigns = 0
     total_updated = 0
     errors: List[str] = []
+    api_dead = False   # 接口级故障后不再逐批尝试，直接走活动名兜底
+    sku_idx = None     # 商品库索引只查一次，补 90 天时按天复用
 
     for i in range(span):
         day = (d0 + datetime.timedelta(days=i)).strftime("%Y-%m-%d")
@@ -109,10 +211,14 @@ def fill_missing_asin(
         cids = db.campaigns_missing_asin(shop_id, day)
         asin_map: Dict[str, Dict[str, str]] = {}
         for j in range(0, len(cids), CAMPAIGN_BATCH_SIZE):
+            if api_dead:
+                break
             batch = cids[j : j + CAMPAIGN_BATCH_SIZE]
             rows, err = _fetch_ad_products_retry(shop_id, batch, day)
             if err:
                 errors.append(err)
+                if _ad_product_api_dead(err):
+                    api_dead = True
             for ap in rows:
                 cid = str(ap.get("campaignId") or "")
                 asin = str(ap.get("asin") or "").strip()
@@ -123,6 +229,19 @@ def fill_missing_asin(
 
         updated = db.fill_asin_by_campaign(shop_id, day, asin_map)
         remaining = db.count_missing_asin(shop_id, day)
+        # 接口拿不到的（实测 getAdProductList 现在对任何店铺都返回 360000），
+        # 再用「活动名 → 父 SKU → 唯一子体」兜底补一遍。
+        inferred = 0
+        if remaining:
+            names = db.campaign_names_missing_asin(shop_id, day)
+            if sku_idx is None:
+                sku_idx = _sku_index(shop_id)
+            guess = infer_asin_map(shop_id, names, sku_idx)
+            if guess:
+                inferred = db.fill_asin_by_campaign(shop_id, day, guess)
+                updated += inferred
+                remaining = db.count_missing_asin(shop_id, day)
+
         total_campaigns += len(cids)
         total_updated += updated
         dates.append({
@@ -130,6 +249,7 @@ def fill_missing_asin(
             "campaigns": len(cids),
             "mapped": len(asin_map),
             "updated": updated,
+            "inferred": inferred,
             "missing_before": missing_before,
             "remaining": remaining,
         })
@@ -141,6 +261,7 @@ def fill_missing_asin(
         "dates": dates,
         "campaigns": total_campaigns,
         "updated": total_updated,
+        "inferred": sum(d.get("inferred", 0) for d in dates),
         "remaining": sum(d["remaining"] for d in dates),
         "errors": errors[:3],
     }
@@ -435,12 +556,17 @@ def sync_search_terms_for_shop(
     # 2. 获取广告产品（建立 campaignId → SKU/ASIN 映射）
     campaign_product_map: Dict[str, List[Dict[str, Any]]] = {}
     ad_product_errors: List[str] = []
+    api_dead = False
     for batch in batches:
+        if api_dead:
+            break
         ad_products, err = _fetch_ad_products_retry(shop_id, batch, target_date)
         if err:
             # 不再静默吞掉：映射失败会让整天的行都没有 ASIN，
-            # 下游「按行 ASIN」建手动广告会直接不可用，必须能看见原因。
+            # 下游「按行投放」建手动广告会受影响，必须能看见原因。
             ad_product_errors.append(err)
+            if _ad_product_api_dead(err):
+                api_dead = True
         for ap in ad_products:
             cid = ap.get("campaignId") or ""
             campaign_product_map.setdefault(cid, []).append(ap)
@@ -533,6 +659,13 @@ def sync_search_terms_for_shop(
         })
     asin_inserted = db.insert_search_asins_batch(asin_db_rows)
 
+    # ASIN 兜底：接口没给 ASIN 时，用活动名反查父 SKU（只填父体只有一个子体的）
+    asin_inferred = 0
+    if db.count_missing_asin(shop_id, target_date):
+        guess = infer_asin_map(shop_id, db.campaign_names_missing_asin(shop_id, target_date))
+        if guess:
+            asin_inferred = db.fill_asin_by_campaign(shop_id, target_date, guess)
+
     db.update_shop_sync_time(shop_id, "search")
 
     return {
@@ -550,9 +683,10 @@ def sync_search_terms_for_shop(
             sum(1 for r in db_rows if int(r.get("ad_orders") or 0) > 0)
             + sum(1 for r in asin_db_rows if int(r.get("ad_orders") or 0) > 0)
         ),
-        # 入库后仍然没有 ASIN 的行数：>0 说明广告产品映射没拿全，
-        # 前端「按行 ASIN」建手动广告会用不了，需要补全（fill_missing_asin）。
+        # 入库后仍然没有 ASIN 的行数：>0 说明这些活动在商品库里也认不出父 SKU
+        # （手工命名的活动居多），前端会按「父 SKU 铺全子体」兜底，不会卡死。
         "asin_missing": db.count_missing_asin(shop_id, target_date),
+        "asin_inferred": asin_inferred,
         "ad_product_error": ad_product_errors[0] if ad_product_errors else "",
     }
 
