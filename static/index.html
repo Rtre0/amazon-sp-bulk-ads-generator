@@ -6356,6 +6356,9 @@
             });
             const d = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d));
+            // 创建请求已经返回，按钮必须马上恢复；后面的「按赛狐最新状态刷新」
+            // 可能要重新拉订单 + 广告 + 报表，不能让用户一直卡在「复制中」。
+            acCopying.value = false;
             acLastResult.value = d;
             acFailures.value = (d.failures || []).map(f => ({
               campaign_name: f.campaign_name,
@@ -6375,7 +6378,8 @@
               acMsg.value = `复制完成：成功 0 条 / 失败 ${d.failed || 0} 条，原因见下方红框`;
               showToast(acMsg.value);
             }
-            if (d.created) await loadAdCopy(false);
+            // 后台刷新不阻塞按钮；失败由 loadAdCopy 内部自己提示，不在这里吞掉。
+            if (d.created) loadAdCopy(false);
           } catch (e) {
             acFailures.value = [{ campaign_name: '（请求未提交）', reason: acFriendlyReason(e.message), raw: '' }];
             showToast('复制失败：' + (e.message || '网络异常'));
