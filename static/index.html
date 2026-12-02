@@ -1798,6 +1798,9 @@
             </select>
             <input v-model="acFilter" placeholder="筛选父SKU / 活动名…"
                    class="w-48 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <button @click="acRefreshStatus" :disabled="acLoading"
+                    class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-600 text-xs rounded-lg font-medium"
+                    title="手动按赛狐最新状态刷新；复制成功后不需要等它，前端已经即时更新">刷新赛狐状态</button>
             <button @click="toggleAcAll" :disabled="!acRows.length"
                     class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs rounded-lg font-medium">
               {{ acAllSelected ? '取消全选' : '全选广告' }}
@@ -6217,6 +6220,10 @@
           acFailures.value = [];
           await loadAdCopy();
         };
+        const acRefreshStatus = async () => {
+          // 手动核对赛狐真实状态；保留本次复制结果提示，失败由 loadAdCopy 弹 toast。
+          await loadAdCopy(false);
+        };
         const toggleAcParent = (r) => {
           const next = !acParentSelected(r);
           (r.campaigns || []).filter(acCopyable).forEach(c => { c.selected = next; });
@@ -6378,8 +6385,8 @@
               acMsg.value = `复制完成：成功 0 条 / 失败 ${d.failed || 0} 条，原因见下方红框`;
               showToast(acMsg.value);
             }
-            // 后台刷新不阻塞按钮；失败由 loadAdCopy 内部自己提示，不在这里吞掉。
-            if (d.created) loadAdCopy(false);
+            // 复制完成后直接以本地更新为准，不再自动重拉订单/广告/报表。
+            // 需要跟赛狐核对时，用户可点顶部「刷新赛狐状态」手动触发。
           } catch (e) {
             acFailures.value = [{ campaign_name: '（请求未提交）', reason: acFriendlyReason(e.message), raw: '' }];
             showToast('复制失败：' + (e.message || '网络异常'));
@@ -7263,7 +7270,7 @@
           /* 出单复制广告 v2.22 */
           acShopId, acStart, acEnd, acRows, acSummary, acRange, acWarnings,
           acFilter, acTier, acSortMode, acMsg, acLoading, acCopying, acFailures, acLastResult,
-          acExpanded, acRecentCreations, toggleAcExpand, acNewSearch, acApplyCopyResults,
+          acExpanded, acRecentCreations, toggleAcExpand, acNewSearch, acRefreshStatus, acApplyCopyResults,
           acCookieMismatch, acFilteredRows, acSelectedCampaigns, acAllSelected,
           acTierClass, acParentSelected, toggleAcParent, toggleAcAll, acPreset,
           acFriendlyReason, acCopyFailures, loadAdCopy, createAdCopies,
