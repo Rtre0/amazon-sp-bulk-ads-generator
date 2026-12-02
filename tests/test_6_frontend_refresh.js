@@ -237,6 +237,17 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   check('广泛不是宽泛', !sampleName.includes('宽泛'), sampleName);
   vm.pcNameTpl = savedTpl; vm.pcMatchTypes = savedTypes; vm.pcName = savedPcName;
 
+  console.log('\n[10] 失败原因翻译 + 投放词默认空（v2.21.3）');
+  check('投放词默认空', vm.pcBulkKeyword === '', String(vm.pcBulkKeyword));
+  check('Cookie 过期给出操作提示',
+        String(vm.pcFriendlyReason('根响应 code=2001, msg=验证失败')).includes('重新导入 Cookie'));
+  check('空商品给出同步提示',
+        String(vm.pcFriendlyReason('广告组里没有商品（SKU / ASIN 为空）')).includes('本地库是否已同步'));
+  check('店铺无权限提示 Cookie 不匹配',
+        String(vm.pcFriendlyReason('您没有店铺访问权限，请联系管理员')).includes('Cookie 账号不含这家店'));
+  check('未收录错误保留原文',
+        vm.pcFriendlyReason('未知错误 XYZ') === '未知错误 XYZ');
+
   console.log('\n' + '='.repeat(78));
   console.log(`结果：PASS ${OK}  FAIL ${FAIL}`);
   console.log('='.repeat(78));
