@@ -1210,6 +1210,10 @@ def fetch_ad_products(
 
     对应接口：``POST multiple/adProduct/getAdProductList``
     建立 campaignId → SKU/ASIN 的映射关系。
+
+    ⚠️ 实测 2026-12 起该接口对**任何店铺**都返回 ``360000``（空 msg），
+    返回 0 行且不报错，导致搜索词行全部拿不到 ASIN。这里把非 0 code 显式
+    抛出来，调用方才好识别「接口不可用」并切到活动名兜底。
     """
     all_rows: List[Dict[str, Any]] = []
     for page in range(1, max_pages + 1):
@@ -1232,6 +1236,13 @@ def fetch_ad_products(
             "useAdvanced": False,
         }
         resp = post_json("multiple/adProduct/getAdProductList", body)
+        code = resp.get("code")
+        if code not in (0, "0", None):
+            raise RuntimeError(
+                f"广告商品映射接口返回 {code}"
+                f"{(' ' + str(resp.get('msg'))) if resp.get('msg') else ''}"
+                f"（店铺={shop_id}）"
+            )
         rows = _rows(resp)
         if not rows:
             break
