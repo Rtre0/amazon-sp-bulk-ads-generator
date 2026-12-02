@@ -368,6 +368,21 @@ def init_db() -> None:
             ON settlement_reconciliations(period_start);
         CREATE INDEX IF NOT EXISTS idx_settle_rec_transfer
             ON settlement_reconciliations(transfer_date);
+
+        -- v2.20：品类库（按品类批量投放用）。
+        -- 一行 = 一个可保存的品类规则：中文品名命中 / 日文原标题命中 / 排除词。
+        -- 词表就存逗号分隔的原文，解析交给 core/product_category.parse_terms，
+        -- 这样页面上改词不用改表结构。
+        CREATE TABLE IF NOT EXISTS product_categories (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            name             TEXT NOT NULL UNIQUE,
+            zh_keywords      TEXT NOT NULL DEFAULT '',
+            ja_keywords      TEXT NOT NULL DEFAULT '',
+            exclude_keywords TEXT NOT NULL DEFAULT '',
+            default_keyword  TEXT NOT NULL DEFAULT '',
+            created_at       TEXT NOT NULL,
+            updated_at       TEXT NOT NULL DEFAULT ''
+        );
         """
     )
     # v2.4：多赛狐账号。店铺归属于哪个账号，用于前端分组和同步范围校验。
@@ -376,7 +391,51 @@ def init_db() -> None:
     # 允许人工起名，所有下拉框按这个名字排序显示。
     _ensure_column(conn, "shops", "alias", "TEXT NOT NULL DEFAULT ''")
     _seed_finance_tax_formula(conn)
+    _seed_product_categories(conn)
     conn.commit()
+
+
+#: 内置品类预设。只有「矮桌」一个 —— 这是 v2.20 的起点，其余品类让用户自己
+#: 在页面上按同样的格式加。词表来自实测：日文标题里 ローテーブル 219 个父体、
+#: 座卓 141、ちゃぶ台 134，而中文品名里「矮桌」163 个父体，两条线互补。
+#: 排除词只放「明显不是桌子」的：カバー/クロス（桌布）、チェア/椅子（椅）、
+#: 作業台/調理台（厨房台）、ガーデン/屋外（户外）。别放「収納」「脚」——
+#: 収納付きテーブル、折りたたみ脚 都还是桌子，误杀比漏杀更难发现。
+DEFAULT_CATEGORY_PRESETS = [
+    {
+        "name": "矮桌",
+        "zh_keywords": "矮桌,茶几,边几,折叠桌,咖啡桌,榻榻米桌",
+        "ja_keywords": (
+            "ローテーブル,ローテブル,ちゃぶ台,座卓,センターテーブル,"
+            "コーヒーテーブル,ラウンドテーブル,ミニテーブル,"
+            "折りたたみテーブル,低いテーブル"
+        ),
+        "exclude_keywords": (
+            "カバー,クロス,チェア,椅子,イス,作業台,調理台,ガーデン,屋外,"
+            "ベッド,布団,マット,ラック,スタンド,ソファ"
+        ),
+        "default_keyword": "ちゃぶ台",
+    },
+]
+
+
+def _seed_product_categories(conn: sqlite3.Connection) -> None:
+    """写入内置品类预设（幂等：同名已存在就跳过，不覆盖用户改过的规则）。"""
+    now = datetime.now().isoformat(timespec="seconds")
+    for preset in DEFAULT_CATEGORY_PRESETS:
+        conn.execute(
+            """
+            INSERT INTO product_categories
+                (name, zh_keywords, ja_keywords, exclude_keywords,
+                 default_keyword, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(name) DO NOTHING
+            """,
+            (
+                preset["name"], preset["zh_keywords"], preset["ja_keywords"],
+                preset["exclude_keywords"], preset["default_keyword"], now, now,
+            ),
+        )
 
 
 #: 默认「税局申报额」口径。亚马逊后台「收入合计 + 税金 - 支出合计」，
@@ -1311,6 +1370,87 @@ def count_search_terms(
         sql += " AND ad_orders >= 1"
     row = conn.execute(sql, params).fetchone()
     return row["cnt"] if row else 0
+
+
+# ---------------------------------------------------------------------------
+# 品类库（v2.20 按品类批量投放）
+# ---------------------------------------------------------------------------
+def list_product_categories() -> List[Dict[str, Any]]:
+    """列出全部品类规则（按创建顺序，内置预设在最前）。"""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM product_categories ORDER BY id"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_product_category(cat_id: int) -> Optional[Dict[str, Any]]:
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT * FROM product_categories WHERE id=?", (cat_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def upsert_product_category(
+    name: str,
+    zh_keywords: str = "",
+    ja_keywords: str = "",
+    exclude_keywords: str = "",
+    default_keyword: str = "",
+    cat_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """新增或更新一个品类规则。
+
+    同名时**覆盖**（用户点了「保存」就是要保存当前这套词）；
+    传 ``cat_id`` 且改了名字时按 id 更新，避免改名后多出一条。
+    """
+    conn = get_conn()
+    now = datetime.now().isoformat(timespec="seconds")
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("品类名称不能为空")
+
+    if cat_id:
+        conn.execute(
+            """
+            UPDATE product_categories SET
+                name=?, zh_keywords=?, ja_keywords=?, exclude_keywords=?,
+                default_keyword=?, updated_at=?
+            WHERE id=?
+            """,
+            (name, zh_keywords, ja_keywords, exclude_keywords,
+             default_keyword, now, int(cat_id)),
+        )
+    else:
+        conn.execute(
+            """
+            INSERT INTO product_categories
+                (name, zh_keywords, ja_keywords, exclude_keywords,
+                 default_keyword, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(name) DO UPDATE SET
+                zh_keywords=excluded.zh_keywords,
+                ja_keywords=excluded.ja_keywords,
+                exclude_keywords=excluded.exclude_keywords,
+                default_keyword=excluded.default_keyword,
+                updated_at=excluded.updated_at
+            """,
+            (name, zh_keywords, ja_keywords, exclude_keywords,
+             default_keyword, now, now),
+        )
+    conn.commit()
+    row = conn.execute(
+        "SELECT * FROM product_categories WHERE name=?", (name,)
+    ).fetchone()
+    return dict(row) if row else {}
+
+
+def delete_product_category(cat_id: int) -> bool:
+    conn = get_conn()
+    cur = conn.execute("DELETE FROM product_categories WHERE id=?", (int(cat_id),))
+    conn.commit()
+    return cur.rowcount > 0
 
 
 # ---------------------------------------------------------------------------
