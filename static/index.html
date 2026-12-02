@@ -363,8 +363,8 @@
                          class="w-full border border-slate-300 rounded-lg px-1 py-2 text-xs text-center focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
                 <div>
-                  <div class="text-[10px] text-slate-400 text-center mb-0.5">宽泛</div>
-                  <input type="number" v-model.number="settings.bid_loose" title="宽泛匹配 loose-match"
+                  <div class="text-[10px] text-slate-400 text-center mb-0.5">广泛</div>
+                  <input type="number" v-model.number="settings.bid_loose" title="广泛匹配 loose-match"
                          class="w-full border border-slate-300 rounded-lg px-1 py-2 text-xs text-center focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
                 <div>
@@ -1571,7 +1571,7 @@
                 <tr>
                   <th class="p-2.5 w-10 text-center"></th>
                   <th class="p-2.5 w-16 text-center">图片</th>
-                  <th class="p-2.5 whitespace-nowrap">父 SKU</th>
+                  <th class="p-2.5 text-left whitespace-nowrap">父 SKU</th>
                   <th class="p-2.5 text-center whitespace-nowrap">
                     广告状态
                     <button @click="refreshPcAdCoverage" :disabled="pcAdLoading"
@@ -1580,12 +1580,12 @@
                   </th>
                   <th class="p-2.5 text-center whitespace-nowrap" title="该父体当前已开启的自动广告活动数（暂停 / 归档不算）">自动广告</th>
                   <th class="p-2.5 text-center whitespace-nowrap" title="该父体当前已开启的手动广告活动数（暂停 / 归档不算）">手动广告</th>
-                  <th class="p-2.5 whitespace-nowrap">中文品名</th>
-                  <th class="p-2.5 whitespace-nowrap" title="这一行建出来的活动叫什么，可以直接改">广告活动名称</th>
-                  <th class="p-2.5 whitespace-nowrap" title="每一行投自己的词，可以用顶部「统一投放词」批量填">投放词</th>
+                  <th class="p-2.5 text-left whitespace-nowrap">中文品名</th>
+                  <th class="p-2.5 text-left whitespace-nowrap" title="这一行建出来的活动叫什么，可以直接改">广告活动名称</th>
+                  <th class="p-2.5 text-left whitespace-nowrap" title="每一行投自己的词，可以用顶部「统一投放词」批量填">投放词</th>
                   <th class="p-2.5 text-center whitespace-nowrap">子体数</th>
                   <th class="p-2.5 text-right whitespace-nowrap">均价 (JPY)</th>
-                  <th class="p-2.5 whitespace-nowrap">命中词</th>
+                  <th class="p-2.5 text-left whitespace-nowrap">命中词</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100">
@@ -1633,20 +1633,20 @@
                           class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-violet-50 text-violet-700 border border-violet-300">{{ adCountOf(r, 'manual_count') }}</span>
                     <span v-else class="text-[11px] text-slate-400">0</span>
                   </td>
-                  <td class="p-2.5 text-slate-700 max-w-[150px] truncate" :title="r.product_name">{{ r.product_name || '—' }}</td>
-                  <td class="p-2.5">
+                  <td class="p-2.5 text-left text-slate-700 max-w-[150px] truncate" :title="r.product_name">{{ r.product_name || '—' }}</td>
+                  <td class="p-2.5 text-left">
                     <input v-model="r.campaign_name" @input="r.nameEdited = true"
                            class="w-52 border rounded px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                            :class="r.nameEdited ? 'border-amber-400 bg-amber-50' : 'border-slate-300'"
                            :title="r.nameEdited ? '已手动改名，统一填充投放词时不会覆盖' : '可以改成任意活动名'" />
                   </td>
-                  <td class="p-2.5">
+                  <td class="p-2.5 text-left">
                     <input v-model="r.kw" @change="syncPcRowName(r)" placeholder="例：ちゃぶ台"
                            class="w-28 border border-violet-300 bg-violet-50/40 rounded px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-violet-500" />
                   </td>
                   <td class="p-2.5 text-center tabular-nums font-semibold text-slate-700">{{ r.child_count }}</td>
                   <td class="p-2.5 text-right tabular-nums">{{ Number(r.avg_price) > 0 ? '¥' + fmt(Number(r.avg_price)) : '—' }}</td>
-                  <td class="p-2.5 whitespace-nowrap">
+                  <td class="p-2.5 text-left whitespace-nowrap">
                     <span v-for="t in r.hit_ja" :key="'j' + t"
                           class="inline-block mr-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px]">{{ t }}</span>
                     <span v-if="r.excluded_count" class="text-[10px] text-slate-400">（{{ r.excluded_count }} 个子体被排除）</span>
@@ -3455,7 +3455,7 @@
         // 留空（null）即表示跟随顶部 —— 之后改顶部，该父体会自动跟着变。
         const BID_FIELDS = [
           { key: 'bid_close', label: '紧密' },
-          { key: 'bid_loose', label: '宽泛' },
+          { key: 'bid_loose', label: '广泛' },
           { key: 'bid_substitutes', label: '同类' },
           { key: 'bid_complements', label: '关联' },
         ];
@@ -4524,10 +4524,10 @@
         const MATCH_TYPE_OPTIONS = [
           { value: 'exact',  label: '精准', tip: '精准匹配 exact' },
           { value: 'phrase', label: '词组', tip: '词组匹配 phrase' },
-          { value: 'broad',  label: '宽泛', tip: '广泛匹配 broad' }
+          { value: 'broad',  label: '广泛', tip: '广泛匹配 broad' }
         ];
         const MATCH_TYPE_LABEL = { exact: '精准匹配', phrase: '词组匹配', broad: '广泛匹配' };
-        const MATCH_TYPE_SHORT = { exact: '精准', phrase: '词组', broad: '宽泛' };
+        const MATCH_TYPE_SHORT = { exact: '精准', phrase: '词组', broad: '广泛' };
         const mtMatchTypes = ref(['exact']);
         const mtBid = ref(15);
         const mtDefaultBid = ref(25);
@@ -4818,12 +4818,13 @@
              1. 第一个 8 位日期（20260801）之后整段丢弃（原有行为）
              2. 先按 - _ ー , ， 切段，再按空格切词
              3. 开头连续的 ASCII 词当作 SKU（允许被 - 拆成多段）
-             4. 跳过噪音词（自动/手动/精准/词组/宽泛/投放/关键词/匹配/SP…）
+             4. 跳过噪音词（自动/手动/精准/词组/广泛/投放/关键词/匹配/SP…）
              5. 产品名 = 从第一个非噪音词开始，遇到噪音词就停
                 （所以「犬小屋 屋外用 大型犬 手动」里的空格会保留）
         */
         const CAMPAIGN_NOISE_EXACT = /^(\d+|sp|sb|sd|asin|auto|manual|copy|a|b|c)$/i;
-        const CAMPAIGN_NOISE_SUB = /(自动|手动|精准|词组|宽泛|广告|投放|关键词|匹配|复制)/;
+        // 兼容历史活动名里写过的「宽泛」：清洗时两个说法都要当成噪音词
+        const CAMPAIGN_NOISE_SUB = /(自动|手动|精准|词组|广泛|宽泛|广告|投放|关键词|匹配|复制)/;
         const isCampaignNoise = (t) => {
           if (!t) return true;
           if (CAMPAIGN_NOISE_EXACT.test(t)) return true;
@@ -5384,7 +5385,9 @@
         const pcBid = ref(15);
         const pcDefaultBid = ref(25);
         const pcBudget = ref(100);
-        const DEFAULT_PC_NAME_TPL = '{品类}_{父SKU}_{投放词}_{日期}';
+        // 默认活动名：父SKU + 中文品名 - 广告类型 - 匹配类型 + 投放词 _ 日期
+        // 例：hch574矮桌-手动-广泛ちゃぶ台_20261202
+        const DEFAULT_PC_NAME_TPL = '{父SKU}{品名}-{广告类型}-{匹配类型}{投放词}_{日期}';
         const pcNameTpl = ref(DEFAULT_PC_NAME_TPL);
         const pcRows = ref([]);              // 匹配结果（父体粒度）
         const pcLoading = ref(false);
@@ -5587,6 +5590,7 @@
             .replace(/\{品类\}/g, pcName.value.trim() || '品类')
             .replace(/\{父SKU\}/g, r.parent_sku || '')
             .replace(/\{品名\}/g, r.product_name || '')
+            .replace(/\{广告类型\}/g, '手动')
             .replace(/\{投放词\}/g, word || '')
             .replace(/\{匹配类型\}/g, pcMatchSummary.value)
             .replace(/\{店铺\}/g, r.shop_name || '')
@@ -6612,7 +6616,7 @@
           /* 按标题检索 → 批量投放 v2.21 */
           mtMode, pcCats, pcCatId, pcName, pcZh, pcJa, pcEx,
           pcTitleTerms, pcBulkKeyword, pcShopId, onPcShopChange,
-          splitPcWords, applyPcKeywordToSelected, syncPcRowName,
+          splitPcWords, applyPcKeywordToSelected, syncPcRowName, pcCampaignName,
           pcMatchTypes, pcBid, pcDefaultBid, pcBudget, pcNameTpl,
           pcRows, pcLoading, pcSaving, pcCreating, pcExporting, pcMsg, pcFilter,
           pcAdLoading, pcAdError, refreshPcAdCoverage,
