@@ -339,6 +339,29 @@ try:
 except urllib.error.URLError as exc:
     check("品类接口可达", False, str(exc))
 
+# ---------------- v2.22 出单复制广告 ----------------
+print("\n[13] POST /api/ad-copy/*（接口可达 + 入参校验）")
+
+
+def http_status(url, obj):
+    try:
+        with post_json(url, obj) as r:
+            return r.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+
+check("非法日期直接 400",
+      http_status(f"{API}/api/ad-copy/preview",
+                  {"shop_id": "x", "start_date": "bad", "end_date": "2026-12-02"}) == 400)
+check("无店铺直接 404",
+      http_status(f"{API}/api/ad-copy/preview",
+                  {"shop_id": "__not_exist__", "start_date": "2026-12-01",
+                   "end_date": "2026-12-02"}) == 404)
+check("复制未选活动直接 400",
+      http_status(f"{API}/api/ad-copy/copy",
+                  {"shop_id": "__not_exist__", "campaign_ids": []}) == 400)
+
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
 print("=" * 78)
