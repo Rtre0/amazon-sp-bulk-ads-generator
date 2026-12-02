@@ -122,10 +122,11 @@ def infer_asin_map(
     return out
 
 
-#: 「广告商品映射接口不可用」的特征串。
-#: 实测 2026-12 起 ``multiple/adProduct/getAdProductList`` 对任何店铺都返回
-#: ``360000``，属于接口级故障，重试没有意义，直接切活动名兜底。
-_AD_PRODUCT_DEAD_MARKS = ("360000", "没有店铺访问权限", "广告商品映射接口返回")
+#: 「广告商品映射接口明确拒绝」的特征串：命中就不再重试，直接走活动名兜底。
+#: 注意：2026-12 曾把 ``360000 您没有店铺访问权限`` 当成「接口下线」，实际是请求体里
+#: 传了 ``shopIdList``（该接口只认单数 ``shopId``），已修正。保留这个短路只是为了
+#: 万一再出现同类硬错误时不要白等重试。
+_AD_PRODUCT_DEAD_MARKS = ("广告商品映射接口返回 360000", "没有店铺访问权限")
 
 
 def _ad_product_api_dead(err: str) -> bool:
@@ -146,7 +147,7 @@ def _fetch_ad_products_retry(
     以前异常被吞掉，前端只看到「0 个 ASIN」和两个灰按钮，查不出原因。
     所以这里重试 + 把最后一次错误返回给调用方记录。
 
-    接口级故障（``360000``）不重试：重试也还是这个结果，白等 2.4 秒/批。
+    接口明确拒绝（``360000``）不重试：重试也还是这个结果，白等 2.4 秒/批。
 
     Returns:
         ``(rows, error_message)``；成功时 error 为空串。
@@ -229,7 +230,7 @@ def fill_missing_asin(
 
         updated = db.fill_asin_by_campaign(shop_id, day, asin_map)
         remaining = db.count_missing_asin(shop_id, day)
-        # 接口拿不到的（实测 getAdProductList 现在对任何店铺都返回 360000），
+        # 映射接口仍拿不到的（活动刚建、报表还没回写等），
         # 再用「活动名 → 父 SKU → 唯一子体」兜底补一遍。
         inferred = 0
         if remaining:

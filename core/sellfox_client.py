@@ -1211,16 +1211,16 @@ def fetch_ad_products(
     对应接口：``POST multiple/adProduct/getAdProductList``
     建立 campaignId → SKU/ASIN 的映射关系。
 
-    ⚠️ 实测 2026-12 起该接口对**任何店铺**都返回 ``360000``（空 msg），
-    返回 0 行且不报错，导致搜索词行全部拿不到 ASIN。这里把非 0 code 显式
-    抛出来，调用方才好识别「接口不可用」并切到活动名兜底。
+    ⚠️ **必须传 ``shopId``（单数）**，传 ``shopIdList`` 会返回
+    ``360000 您没有店铺访问权限，请联系管理员`` —— 这个报错极具误导性，
+    一度被当成「接口下线」，实际只是参数名错了。换成单数后正常返回。
     """
     all_rows: List[Dict[str, Any]] = []
     for page in range(1, max_pages + 1):
         body = {
             "type": "sp",
             "campaignIdList": campaign_ids,
-            "shopIdList": [shop_id],
+            "shopId": shop_id,
             "statusList": ["enabled", "paused"],
             "startDate": start_date,
             "endDate": end_date,
