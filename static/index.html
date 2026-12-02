@@ -972,14 +972,15 @@
           投放目标与参数
         </h2>
 
-        <!-- 投放商品来源：默认按行 ASIN 一对一，不需要选商品 -->
+        <!-- 投放商品来源：默认按行跟随（有 ASIN 投 ASIN，没有就按活动名认父 SKU） -->
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <span class="text-xs font-semibold text-slate-600">投放商品来源</span>
           <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden">
             <button @click="mtTargetMode = 'row'"
                     :class="mtTargetMode === 'row' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'"
-                    class="px-3 py-1.5 text-xs font-semibold transition-colors">
-              按行 ASIN（一对一）
+                    class="px-3 py-1.5 text-xs font-semibold transition-colors"
+                    title="每一行投自己的商品：有 ASIN 就只投那个 ASIN，没有 ASIN 就按活动名认出的父体铺全部子体">
+              按行跟随（ASIN 优先）
             </button>
             <button @click="mtTargetMode = 'sku'"
                     :class="mtTargetMode === 'sku' ? 'bg-slate-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'"
@@ -994,12 +995,13 @@
             <label class="block text-xs font-semibold text-slate-600 mb-1">目标商品（父 SKU）</label>
             <select v-if="mtTargetMode === 'sku'" v-model="mtTargetSku" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option value="">— 请选择 —</option>
-              <option v-for="p in mtProducts" :key="p.parent_sku" :value="p.parent_sku">
+              <option v-for="p in mtTargetProducts" :key="(p.shop_id || '') + p.parent_sku" :value="p.parent_sku">
                 {{ p.parent_sku }} · {{ p.product_name }}（{{ (p.children||[]).length }} 子体）
               </option>
             </select>
-            <div v-else class="h-[30px] flex items-center px-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
-              <span class="text-[11px] font-semibold text-emerald-700">✓ 自动跟随每行 ASIN</span>
+            <div v-else class="h-[30px] flex items-center px-2.5 rounded-lg bg-emerald-50 border border-emerald-200"
+                 title="有 ASIN 的行投该 ASIN；没有 ASIN 的行按活动名认出父 SKU，铺该父体的全部子体">
+              <span class="text-[11px] font-semibold text-emerald-700">✓ 自动跟随每行（ASIN → 父 SKU 兜底）</span>
             </div>
           </div>
           <div class="md:col-span-2">
@@ -1130,7 +1132,7 @@
               已勾选 <strong class="text-blue-600">{{ mtSelected.length }}</strong> 个关键词
               <span v-if="mtTargetMode === 'row'" class="ml-2"
                     :class="mtAutoTargetableCount ? 'text-emerald-600' : 'text-amber-600'">
-                → 按行 ASIN 一对一（<strong :class="mtAutoTargetableCount ? 'text-emerald-700' : 'text-amber-700'">{{ mtAutoTargetableCount }}</strong> 个 ASIN）
+                → 按行投放（<strong :class="mtAutoTargetableCount ? 'text-emerald-700' : 'text-amber-700'">{{ mtAutoTargetableCount }}</strong> 行可建<template v-if="mtAutoTargetableCount">：{{ mtAsinExactCount }} 行精确到 ASIN，其余按父体子体</template>）
               </span>
               <span v-else-if="mtTargetSku" class="ml-2 text-slate-400">→ 目标：<strong class="text-slate-700">{{ mtTargetSku }}</strong></span>
             </div>
@@ -1152,22 +1154,22 @@
             </div>
           </div>
 
-          <!-- 没有 ASIN 时的明确提示：灰按钮必须给出原因和出路 -->
+          <!-- 定位不到商品时的明确提示：灰按钮必须给出原因和出路 -->
           <div v-if="mtTargetMode === 'row' && mtSelected.length && mtAsinMissingCount"
                class="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
             <span class="text-[11px] text-amber-900">
               ⚠️ 勾选的 {{ mtSelected.length }} 行里有
-              <strong>{{ mtAsinMissingCount }}</strong> 行没有 ASIN，
-              「按行 ASIN」建不出商品广告，所以两个按钮暂时不能点。
+              <strong>{{ mtAsinMissingCount }}</strong> 行既没 ASIN、活动名里也认不出父 SKU。
+              另外 <strong>{{ mtAsinExactCount }}</strong> 行会按父体子体建（不是 ASIN 一对一）。
             </span>
             <button @click="fillMissingAsin" :disabled="mtFillingAsin"
                     class="px-2.5 py-1 border border-amber-300 bg-white hover:bg-amber-100 disabled:opacity-50 text-amber-800 text-[11px] font-semibold rounded-lg transition-colors"
-                    title="只回查「活动 → 广告商品」映射，不重拉指标，几秒钟完成">
+                    title="先回查「活动 → 广告商品」映射，再用活动名反查本地商品库补 ASIN">
               {{ mtFillingAsin ? '补全中…' : '补全 ASIN' }}
             </button>
             <button @click="mtTargetMode = 'sku'"
                     class="px-2.5 py-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold rounded-lg transition-colors"
-                    title="改成投某个父体的全部子体，不需要 ASIN">
+                    title="改成所有勾选的词都投同一个父体的全部子体">
               改用父 SKU 投放
             </button>
             <span v-if="mtFillMsg" class="text-[11px] text-amber-800">{{ mtFillMsg }}</span>
@@ -1176,8 +1178,12 @@
           <!-- 广告活动命名 -->
           <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-end gap-2.5">
             <div class="min-w-[300px] flex-[2]">
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">广告活动名称模板</label>
-              <input v-model="mtNameTemplate" placeholder="{来源活动}_手动_{搜索词}_{匹配类型}"
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">
+                广告活动名称模板
+                <span class="font-normal text-slate-400">（{日期} = 今天 YYYYMMDD，同一天要再开一次就加 {时间}）</span>
+              </label>
+              <input v-model="mtNameTemplate"
+                     placeholder="{来源活动}_手动_{搜索词}_{匹配类型}_{日期}"
                      class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>
@@ -1280,10 +1286,20 @@
                   </div>
                 </td>
                 <td class="p-3">
-                  <span v-if="asinOf(r)" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700" :title="'MSKU: ' + (r.msku || '-')">
+                  <span v-if="asinOf(r)" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700"
+                        :title="'MSKU: ' + (mskuOf(r) || '-')">
                     {{ asinOf(r) }}
                   </span>
-                  <span v-else class="text-slate-300">-</span>
+                  <!-- ASIN 抓不到时的兜底：显示按活动名认出的父 SKU，
+                       让用户知道这一行到底会投哪个商品，而不是一片空白 -->
+                  <span v-else-if="skuOf(r)"
+                        class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 cursor-help"
+                        :title="'搜索词报表没给 ASIN（赛狐「活动→广告商品」接口返回无权限），按活动名认出的父 SKU：'
+                                 + skuOf(r) + '（' + childrenOf(r).length + ' 个子体）。建活动时铺这个父体的全部子体；'
+                                 + '要 ASIN 一对一投放请先「补全 ASIN」或改用「投放产生 ASIN」维度。'">
+                    {{ skuOf(r) }}<span class="text-[10px] font-sans"> · {{ childrenOf(r).length }}子体</span>
+                  </span>
+                  <span v-else class="text-slate-300" title="活动名里认不出父 SKU（可能是手工命名的活动），先「载入本地商品库」再试">-</span>
                 </td>
                 <td v-if="mtDimension === 'asin'" class="p-3 text-center">
                   <input type="checkbox" v-model="r.target_asin" :disabled="!asinOf(r)"
@@ -4205,8 +4221,15 @@
         const mtBidCap = ref(0);            // 封顶，0 = 不限
         const mtBidMinStep = ref(true);     // 结果没变化时至少 ±1
         // 广告活动命名：模板统一生成 + 逐条手改覆盖
-        const DEFAULT_NAME_TPL = '{来源活动}_手动_{搜索词}_{匹配类型}';
+        const DEFAULT_NAME_TPL = '{来源活动}_手动_{搜索词}_{匹配类型}_{日期}';
         const mtNameTemplate = ref(DEFAULT_NAME_TPL);
+        // 活动名里的日期/时间：用**本地时间**，不能用 toISOString（那是 UTC，
+        // 日本站点早上 9 点前会算成前一天）。
+        const _pad2 = (n) => String(n).padStart(2, '0');
+        const localDateStamp = (d = new Date()) =>
+          `${d.getFullYear()}${_pad2(d.getMonth() + 1)}${_pad2(d.getDate())}`;
+        const localTimeStamp = (d = new Date()) =>
+          `${_pad2(d.getHours())}${_pad2(d.getMinutes())}`;
         const mtNameMode = ref('per_keyword'); // per_keyword | single
         const mtNameMatchMode = ref('new');    // new | source | none
         const mtNameOverrides = ref({});       // { 行 key: 用户手改的活动名 }
@@ -4287,16 +4310,101 @@
           }
           return '';
         };
+        /* ---- 活动名 → 父 SKU → 子体：ASIN 抓不到时的兜底 ----
+           赛狐的「活动 → 广告商品」接口（multiple/adProduct/getAdProductList）
+           现在对任何店铺都返回 360000，搜索词行拿不到 ASIN，按行建广告会直接
+           卡死。但活动名里几乎都带父 SKU（`tt80_高尔夫练习毯_高客单_20261014`），
+           本地商品库又有 父SKU → 子体(asin/msku) 的完整映射，所以按活动名反查。
+
+           索引必须带 shop_id：不同店铺可能有同名父 SKU，混在一起会投错商品。 */
+        const mtSkuCache = new Map();   // shop_id -> [{parent_sku, product_name, children}]
+        const mtSkuIndex = computed(() => {
+          const idx = new Map();
+          for (const p of mtProducts.value) {
+            const sid = String((p && p.shop_id) || '');
+            const k = String((p && p.parent_sku) || '').trim().toLowerCase();
+            if (!k) continue;
+            const key = `${sid}|${k}`;
+            if (!idx.has(key)) idx.set(key, p);
+          }
+          return idx;
+        });
+        // 活动名的分隔符：下划线 / 连字符 / 空格 / 长音符 / 中英文逗号 / 斜杠
+        const MT_NAME_SPLIT = /[\s_\-ー,，/]+/;
+        // 纯数字片段：库里存在 `12`/`309` 这类纯数字父 SKU，而垃圾活动名里的日期
+        // （`4元组 2025/8/26 11:49:46`）切出来全是数字，放行就会投错商品
+        const MT_PURE_NUM = /^\d+$/;
+        const _skuKey = (r, sku) =>
+          `${String((r && r.shop_id) || '')}|${String(sku || '').toLowerCase()}`;
+        // 该行投放的是哪个父 SKU：优先报表自带，其次从活动名里按分隔符切词比对。
+        // 规则同后端 sync_service.infer_parent_sku：先按 `-` 拼回被切碎的 SKU，
+        // 再逐词匹配且纯数字词只在首位才算 —— 宁可认不出，也不认错。
+        const skuOf = (r) => {
+          if (!r) return '';
+          const direct = String(r.parent_sku || '').trim();
+          if (direct) return direct;
+          const name = String(r.campaign_name || '');
+          if (!name || !mtSkuIndex.value.size) return '';
+          const toks = name.split(MT_NAME_SPLIT).filter(Boolean);
+          const hit = (s) => {
+            const p = mtSkuIndex.value.get(_skuKey(r, s));
+            return p ? String(p.parent_sku || '').trim() : '';
+          };
+          for (const n of [4, 3, 2]) {
+            for (let i = 0; i + n <= toks.length; i++) {
+              const h = hit(toks.slice(i, i + n).join('-'));
+              if (h) return h;
+            }
+          }
+          for (let i = 0; i < toks.length; i++) {
+            if (i && MT_PURE_NUM.test(toks[i])) continue;
+            const h = hit(toks[i]);
+            if (h) return h;
+          }
+          return '';
+        };
+        const productOf = (r) => {
+          const sku = skuOf(r);
+          if (!sku) return null;
+          return mtSkuIndex.value.get(_skuKey(r, sku)) || null;
+        };
+        const childrenOf = (r) => {
+          const p = productOf(r);
+          return (p && Array.isArray(p.children)) ? p.children : [];
+        };
+        // 这一行能不能建活动：有 ASIN 走一对一，没 ASIN 但有父 SKU 就铺该父体子体
+        const rowTargetable = (r) => !!(asinOf(r) || skuOf(r));
+        // 「手动选父 SKU」下拉的候选：选了店铺就只列该店；没选店铺（全部店铺）
+        // 时按父 SKU 去重，避免同名父 SKU 在列表里重复出现。
+        const mtTargetProducts = computed(() => {
+          const sid = String(mtShopId.value || '');
+          if (sid) {
+            return mtProducts.value.filter(p => String(p.shop_id || '') === sid);
+          }
+          const seen = new Set();
+          const out = [];
+          for (const p of mtProducts.value) {
+            const k = String(p.parent_sku || '');
+            if (!k || seen.has(k)) continue;
+            seen.add(k);
+            out.push(p);
+          }
+          return out;
+        });
         // 只统计「已勾选搜索词」行：未勾选的行不会生成活动，不应计入实际投放数
         const mtAsinTargetCount = computed(() =>
           mtSelected.value.filter(r => r.target_asin && asinOf(r)).length);
-        // 「按行 ASIN」模式下，真正能建出商品广告的行数（必须有合法 ASIN）
+        // 「按行投放」模式下，真正能建出活动的行数：
+        // 有 ASIN → 一对一投这个 ASIN；没有 ASIN 但有父 SKU → 铺该父体的子体
         const mtAutoTargetableCount = computed(() =>
+          mtSelected.value.filter(r => rowTargetable(r)).length);
+        // 有 ASIN 的行数（用于区分「精确到 ASIN」和「只能到父体」两种精度）
+        const mtAsinExactCount = computed(() =>
           mtSelected.value.filter(r => !!asinOf(r)).length);
-        // 勾选了、但没有 ASIN 的行数：>0 时按钮会被禁用，必须把原因说清楚
+        // 勾选了、但既没有 ASIN 也推断不出父 SKU 的行数：>0 时按钮会被禁用
         const mtAsinMissingCount = computed(() =>
           Math.max(0, mtSelected.value.length - mtAutoTargetableCount.value));
-        // 目标是否就绪：row 模式看勾选行里有没有 ASIN，sku 模式看有没有选父体
+        // 目标是否就绪：row 模式看勾选行里有没有可定位的商品，sku 模式看有没有选父体
         const mtTargetReady = computed(() =>
           mtTargetMode.value === 'row'
             ? mtAutoTargetableCount.value > 0
@@ -4306,8 +4414,8 @@
           if (!mtSelected.value.length) return '请先勾选搜索词';
           if (mtTargetMode.value === 'sku') return mtTargetSku.value ? '' : '请先选择目标父 SKU';
           if (mtAutoTargetableCount.value > 0) return '';
-          return `勾选的 ${mtSelected.value.length} 行都没有 ASIN，按行投放建不出商品广告；`
-            + '点「补全 ASIN」重新拉取商品映射，或改用「手动选父 SKU」';
+          return `勾选的 ${mtSelected.value.length} 行既没有 ASIN，活动名里也认不出父 SKU；`
+            + '请先「载入本地商品库」，或改用「手动选父 SKU」';
         });
         const mtAllAsinTargeted = computed(() => {
           const candidates = mtRows.value.filter(r => asinOf(r));
@@ -4428,11 +4536,15 @@
             .replace(/\{ASIN\}/g, asinOf(r))
             .replace(/\{MSKU\}/g, mskuOf(r))
             .replace(/\{父SKU\}/g, mtTargetMode.value === 'row'
-              ? (mskuOf(r) || asinOf(r) || '')
-              : (mtTargetSku.value || ''));
+              ? (skuOf(r) || mskuOf(r) || asinOf(r) || '')
+              : (mtTargetSku.value || ''))
+            // 日期让同一个词可以反复开新活动：亚马逊不接受重名活动，
+            // 默认模板带上 {日期} 后，隔天再开同名活动就不会被拒。
+            .replace(/\{日期\}/g, localDateStamp())
+            .replace(/\{时间\}/g, localTimeStamp());
           // 后缀为空 / 无占位符模板时，清掉尾部多余的分隔符
           name = name.replace(/_{2,}/g, '_').replace(/[\s_\-]+$/g, '').trim();
-          return name || `${base}_手动_${kw}`;
+          return name || `${base}_手动_${kw}_${localDateStamp()}`;
         };
 
         /* ---- 逐条活动名：模板自动生成 + 每行文本框单独覆盖 ---- */
@@ -4689,10 +4801,13 @@
             const d = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(d.detail || '补全失败');
             const n = Number(d.updated || 0);
+            const inf = Number(d.inferred || 0);
             const left = Number(d.remaining || 0);
+            const via = inf ? `（其中 ${inf} 条是按活动名反查父 SKU 补的）` : '';
             mtFillMsg.value = n
-              ? `已补全 ${n} 条 ASIN` + (left ? `，仍有 ${left} 条没有（该活动下没有广告商品）` : '')
-              : (left ? `${left} 条仍没有 ASIN：这些活动在赛狐里查不到广告商品（可能已归档）`
+              ? `已补全 ${n} 条 ASIN${via}` + (left ? `，仍有 ${left} 条认不出商品` : '')
+              : (left ? `${left} 条仍没有 ASIN：活动名里认不出父 SKU（多为手工命名的活动），`
+                      + '建活动时会跳过这些行；可以改用「手动选父 SKU」投放'
                       : '没有需要补全的行');
             if (n) {
               await loadSearchTerms();   // 重新查询，让表格里的 ASIN 列刷新
@@ -4705,21 +4820,42 @@
         };
 
         // 载入手动广告可选商品（复用本地库 payload 结构）
+        // 搜索词默认是「全部店铺」，所以商品库也要按行里出现的店铺逐个加载，
+        // 否则活动名里的父 SKU 在别的店铺商品库里查不到 → ASIN 列一片空白。
         const loadManualProducts = async () => {
-          const sid = mtShopId.value || selectedDbShopId.value ||
-                      (dbShops.value[0] && dbShops.value[0].shop_id) || '';
-          if (!sid) { mtProducts.value = []; return; }
-          try {
-            const res = await fetch(`/api/products/${encodeURIComponent(sid)}/payload?base_budget=100`);
-            if (!res.ok) return;
-            const d = await res.json();
-            const shops = d.shops || {};
-            const first = Object.keys(shops)[0];
-            mtProducts.value = first ? (shops[first].products || []) : [];
-            if (!mtTargetSku.value && mtProducts.value.length) {
-              mtTargetSku.value = mtProducts.value[0].parent_sku;
+          const wanted = mtShopId.value
+            ? [String(mtShopId.value)]
+            : Array.from(new Set(
+                mtRows.value.map(r => String(r.shop_id || '')).filter(Boolean)));
+          const list = wanted.length
+            ? wanted
+            : [String(selectedDbShopId.value || '')].filter(Boolean);
+          const merged = [];
+          for (const sid of list) {
+            let ps = mtSkuCache.get(sid);
+            if (!ps) {
+              try {
+                const res = await fetch(
+                  `/api/products/${encodeURIComponent(sid)}/payload?base_budget=100`);
+                if (res.ok) {
+                  const d = await res.json();
+                  const shops = d.shops || {};
+                  const first = Object.keys(shops)[0];
+                  ps = first ? (shops[first].products || []) : [];
+                } else {
+                  ps = [];
+                }
+              } catch (e) { ps = []; }
+              // payload 里没有 shop_id，补上才能按「店铺|父SKU」建索引
+              ps.forEach(p => { if (p) p.shop_id = sid; });
+              mtSkuCache.set(sid, ps);
             }
-          } catch (e) { /* 静默 */ }
+            merged.push(...ps);
+          }
+          mtProducts.value = merged;
+          if (!mtTargetSku.value && merged.length) {
+            mtTargetSku.value = merged[0].parent_sku;
+          }
         };
 
         const buildManualCampaigns = () => {
@@ -4768,16 +4904,33 @@
           const built = selected.map(r => {
             const cname = finalNameForRow(r);
             if (auto) {
-              // 按行 ASIN 一对一：Product Ad 只放该行出单的那个 ASIN，不铺全子体
+              // 按行投放：有 ASIN 就只放这一个（Product Ad 一对一，不铺全子体）
               const asin = asinOf(r);
-              if (!asin) return null;
-              const msku = mskuOf(r);
+              if (asin) {
+                const msku = mskuOf(r);
+                return {
+                  ...budget,
+                  parent_sku: msku || asin,
+                  product_name: msku || asin,
+                  children: [{ msku, asin }],
+                  products: [{ msku, asin }],
+                  campaign_name: cname,
+                  group_name: cname,
+                  keywords: kwOf(r),
+                  asins: asinsOf([r])
+                };
+              }
+              // 没有 ASIN：退到「活动名推断出的父体」，铺它的全部子体。
+              // 否则这一行会被直接丢掉，用户勾了词却建不出活动。
+              const prod = productOf(r);
+              const kids = (prod && Array.isArray(prod.children)) ? prod.children : [];
+              if (!prod || !kids.length) return null;
               return {
                 ...budget,
-                parent_sku: msku || asin,
-                product_name: msku || asin,
-                children: [{ msku, asin }],
-                products: [{ msku, asin }],
+                parent_sku: prod.parent_sku,
+                product_name: prod.product_name || prod.parent_sku,
+                children: kids.map(c => ({ msku: c.msku, asin: c.asin })),
+                products: kids.map(c => ({ msku: c.msku, asin: c.asin })),
                 campaign_name: cname,
                 group_name: cname,
                 keywords: kwOf(r),
@@ -4794,14 +4947,14 @@
             };
           }).filter(Boolean);
           if (auto && built.length < selected.length) {
-            showToast(`有 ${selected.length - built.length} 行没有 ASIN，已跳过`);
+            showToast(`有 ${selected.length - built.length} 行既没有 ASIN、活动名里也认不出父 SKU，已跳过`);
           }
           return built;
         };
 
         const exportManualBulk = async () => {
           const campaigns = buildManualCampaigns();
-          if (!campaigns.length) { showToast(mtTargetMode.value === 'row' ? '请先勾选带 ASIN 的搜索词' : '请先选择目标商品并勾选搜索词'); return; }
+          if (!campaigns.length) { showToast(mtTargetMode.value === 'row' ? '勾选的行都定位不到商品：先载入本地商品库，或改用「投放产生 ASIN」维度' : '请先选择目标商品并勾选搜索词'); return; }
           mtExporting.value = true;
           try {
             const res = await fetch('/api/manual-ads/export-bulk', {
@@ -4835,7 +4988,7 @@
 
         const createManualViaApi = async () => {
           const campaigns = buildManualCampaigns();
-          if (!campaigns.length) { showToast(mtTargetMode.value === 'row' ? '请先勾选带 ASIN 的搜索词' : '请先选择目标商品并勾选搜索词'); return; }
+          if (!campaigns.length) { showToast(mtTargetMode.value === 'row' ? '勾选的行都定位不到商品：先载入本地商品库，或改用「投放产生 ASIN」维度' : '请先选择目标商品并勾选搜索词'); return; }
           const sid = mtShopId.value || selectedDbShopId.value ||
                       (dbShops.value[0] && dbShops.value[0].shop_id) || '';
           if (!sid) { showToast('请先选择店铺'); return; }
@@ -5700,7 +5853,8 @@
           applyBidFactor, applyFixedBid,
           MATCH_TYPE_OPTIONS, mtMatchTypes, toggleMatchType, mtMatchSummary,
           mtAsinBid, mtAsinTargetCount, mtAllAsinTargeted, toggleAllAsinTargets,
-          mtTargetMode, mtTargetReady, mtAutoTargetableCount, mskuOf,
+          mtTargetMode, mtTargetReady, mtAutoTargetableCount, mtAsinExactCount, mskuOf, mtTargetProducts,
+          skuOf, productOf, childrenOf, rowTargetable,
           mtAsinMissingCount, mtBlockedReason, fillMissingAsin, mtFillingAsin, mtFillMsg,
           mtNameTemplate, mtNameMode, mtNameMatchMode, mtNameOverrides,
           nameKeyOf, nameForRow, finalNameForRow, isNameOverridden,
