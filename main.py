@@ -54,6 +54,7 @@ from core.translator import noun_matcher
 from core import ad_coverage
 from core import database as db
 from core import paths
+from core import product_category as pcat
 from core import sellfox_client as sf
 from core import sync_service
 from core import scheduler
@@ -68,7 +69,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.19.1"
+__version__ = "2.20.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -1751,7 +1752,9 @@ def create_manual_via_api(req: ManualAdCreateRequest):
             ]
 
             common = dict(
-                shop_id=req.shop_id,
+                # v2.20：按品类批量投放时，一次请求里可能混着多个店铺的父体，
+                # 每个活动自带 shop_id 就建到对应店铺，缺省才用请求级 shop_id。
+                shop_id=campaign.get("shop_id") or req.shop_id,
                 daily_budget=str(campaign.get("daily_budget", 100)),
                 start_date=campaign.get("start_date", ""),
                 end_date=campaign.get("end_date", ""),
@@ -1812,6 +1815,106 @@ def create_manual_via_api(req: ManualAdCreateRequest):
             })
 
     return {"ok": True, "results": results}
+
+
+# ===========================================================================
+# v2.20 品类库 + 按品类批量投放
+# ===========================================================================
+class ProductCategoryRequest(BaseModel):
+    """品类规则。词表都是逗号/换行分隔的原文，后端解析。"""
+
+    id: Optional[int] = None
+    name: str
+    zh_keywords: str = ""
+    ja_keywords: str = ""
+    exclude_keywords: str = ""
+    default_keyword: str = ""
+
+
+class CategoryMatchRequest(BaseModel):
+    """按品类匹配商品。
+
+    ``shop_ids`` 留空 = 全部店铺（按店铺逐个匹配，结果里带 shop_id）。
+    """
+
+    shop_ids: Optional[List[str]] = None
+    zh_keywords: str = ""
+    ja_keywords: str = ""
+    exclude_keywords: str = ""
+    limit: int = 2000
+
+
+@app.get("/api/product-categories")
+def list_product_categories():
+    """列出品类库。"""
+    return {"categories": db.list_product_categories()}
+
+
+@app.post("/api/product-categories")
+def save_product_category(req: ProductCategoryRequest):
+    """新增 / 更新品类规则（同名覆盖）。"""
+    if not (req.name or "").strip():
+        raise HTTPException(status_code=400, detail="品类名称不能为空")
+    try:
+        row = db.upsert_product_category(
+            name=req.name,
+            zh_keywords=req.zh_keywords,
+            ja_keywords=req.ja_keywords,
+            exclude_keywords=req.exclude_keywords,
+            default_keyword=req.default_keyword,
+            cat_id=req.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "category": row, "categories": db.list_product_categories()}
+
+
+@app.delete("/api/product-categories/{cat_id}")
+def delete_product_category(cat_id: int):
+    """删除品类规则。"""
+    if not db.delete_product_category(cat_id):
+        raise HTTPException(status_code=404, detail=f"品类不存在：{cat_id}")
+    return {"ok": True, "categories": db.list_product_categories()}
+
+
+@app.post("/api/product-categories/match")
+def match_product_category(req: CategoryMatchRequest):
+    """按品类规则匹配本地商品库，返回**父体**粒度的候选清单。
+
+    一个父体只要有一个子体命中（且没被排除词挡掉）就整父体入选，
+    投放时铺该父体全部子体 —— 与手动广告其他模式的「父体铺子体」一致。
+    """
+    zh = pcat.parse_terms(req.zh_keywords)
+    ja = pcat.parse_terms(req.ja_keywords)
+    ex = pcat.parse_terms(req.exclude_keywords)
+    if not zh and not ja:
+        raise HTTPException(
+            status_code=400,
+            detail="至少要有一个命中词：中文品名或日文原标题，否则会把全库商品都匹配出来",
+        )
+
+    shop_ids = [str(s) for s in (req.shop_ids or []) if str(s).strip()]
+    shops = db.list_shops()
+    names = {str(s.get("shop_id")): str(s.get("shop_name") or s.get("shop_id"))
+             for s in shops}
+    if not shop_ids:
+        shop_ids = [str(s.get("shop_id")) for s in shops]
+
+    rows: List[Dict[str, Any]] = []
+    for sid in shop_ids:
+        rows.extend(db.get_products_by_shop(sid))
+
+    parents = pcat.match_parents(
+        rows, shop_names=names,
+        zh_keywords=zh, ja_keywords=ja, exclude_keywords=ex,
+        limit=req.limit,
+    )
+    return {
+        "ok": True,
+        "rows": parents,
+        "summary": pcat.build_category_summary(parents),
+        "terms": {"zh": zh, "ja": ja, "exclude": ex},
+    }
 
 
 # ===========================================================================
