@@ -271,6 +271,103 @@ def init_db() -> None:
             elapsed_ms  INTEGER DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_fin_log_batch ON finance_sync_log(batch_id);
+
+        -- ===================================================================
+        -- 财务核算 v2.18：职责分离的两张表
+        --   monthly_profit_records        一行 = 一店一自然月（权责发生制，算利润/开票）
+        --   settlement_reconciliations    一行 = 一张结算单（收付实现制，对账打款）
+        -- 两张表**互不覆盖**：月度表只有成本和汇率，结算表只有出纳对账字段。
+        -- 旧表 finance_period_summary 保留只读，成本迁移后不再写入。
+        -- ===================================================================
+        CREATE TABLE IF NOT EXISTS monthly_profit_records (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            shop_id         TEXT    NOT NULL,
+            shop_name       TEXT    NOT NULL DEFAULT '',
+            -- 业务月份 '2026-11'，严格自然月，跟结算周期无关
+            biz_month       TEXT    NOT NULL,
+            currency        TEXT    NOT NULL DEFAULT 'JPY',
+            marketplace_id  TEXT    NOT NULL DEFAULT '',
+            marketplace     TEXT    NOT NULL DEFAULT '',
+            -- ===== 自动抓取（每次同步覆盖，来自 finAmz/shopSummary）=====
+            gross_sales     REAL    DEFAULT 0,   -- fbmSales + fbaSales
+            refunds         REAL    DEFAULT 0,   -- fbmSalesRefund + fbaSalesRefund（负数）
+            sales_tax       REAL    DEFAULT 0,   -- productTax + productTaxRefund（净额）
+            commission      REAL    DEFAULT 0,   -- fbmCommission + fbaCommission + commissionRefundSales
+            ad_spend        REAL    DEFAULT 0,   -- cpcCost + cpcCostRefund
+            other_fees      REAL    DEFAULT 0,   -- serviceFee + refundManagementFee + fbaTransaction + …
+            shipping_credits REAL   DEFAULT 0,   -- shippingCredits 运费收入
+            points_cost     REAL    DEFAULT 0,   -- costOfPointsGranted + refund
+            income_total    REAL    DEFAULT 0,   -- incomeSumFee   收入合计
+            expense_total   REAL    DEFAULT 0,   -- expensesSumFee 支出合计（负数）
+            tax_total       REAL    DEFAULT 0,   -- taxSumFee      税合计
+            net_revenue     REAL    DEFAULT 0,   -- collection     平台净收入
+            transfer_total  REAL    DEFAULT 0,   -- transferSumFee 转账合计
+            check_state     TEXT    DEFAULT '',  -- checkState 对账状态
+            -- ===== 手动录入（同步绝不覆盖）=====
+            exchange_rate   REAL,                -- 本月记账汇率
+            purchase_cost   REAL    DEFAULT 0,   -- 采购成本(¥)
+            shipping_cost   REAL    DEFAULT 0,   -- 运费(¥)
+            other_cost      REAL    DEFAULT 0,   -- 其他线下成本(¥)
+            remark          TEXT    DEFAULT '',
+            -- ===== 状态 =====
+            sync_status     TEXT    DEFAULT 'pending',  -- ok/no_permission/failed
+            sync_error      TEXT    DEFAULT '',
+            raw_json        TEXT,
+            synced_at       TEXT,
+            created_at      TEXT    NOT NULL,
+            updated_at      TEXT    NOT NULL,
+            UNIQUE(shop_id, biz_month)
+        );
+        CREATE INDEX IF NOT EXISTS idx_month_profit_month
+            ON monthly_profit_records(biz_month);
+
+        CREATE TABLE IF NOT EXISTS settlement_reconciliations (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            shop_id         TEXT    NOT NULL,
+            shop_name       TEXT    NOT NULL DEFAULT '',
+            settlement_id   TEXT    NOT NULL,
+            account_type    TEXT    DEFAULT '',   -- StandardOrder / InvoiceOrder
+            account_type_str TEXT   DEFAULT '',   -- 标准订单 / 发票订单
+            currency        TEXT    NOT NULL DEFAULT 'JPY',
+            marketplace_id  TEXT    NOT NULL DEFAULT '',
+            -- 结算周期（站点时间，给人看的）
+            period_start    TEXT,                 -- '2026-11-12'
+            period_end      TEXT,                 -- '2026-11-26'，进行中为 NULL
+            period_start_full TEXT,               -- 完整时间串
+            period_end_full   TEXT,
+            processing_status TEXT DEFAULT '',    -- Closed / Open
+            processing_status_str TEXT DEFAULT '',-- 已结算 / 未结算
+            -- ===== 亚马逊账单字段 =====
+            beginning_balance REAL DEFAULT 0,
+            gross_sales     REAL    DEFAULT 0,   -- accountIncome 本期销售额
+            refunds         REAL    DEFAULT 0,   -- accountRefund
+            expenditure     REAL    DEFAULT 0,   -- accountExpenditure（负数）
+            net_income      REAL    DEFAULT 0,   -- income + refund + expenditure（不含期初）
+            reserve_amount  REAL,                -- 预留金额（推算：期初 + 净收入 − 应转账）
+            reserve_is_derived INTEGER DEFAULT 1,
+            transfer_amount REAL    DEFAULT 0,   -- 本期应转账
+            ending_balance  REAL    DEFAULT 0,
+            transfer_status_str TEXT DEFAULT '', -- 转账成功 / 未转账
+            transfer_date   TEXT,                -- 实际转账日期 '2026-11-27'
+            transfer_date_full TEXT,
+            -- ===== 出纳对账（手动）=====
+            actual_rate     REAL,                -- 实际结汇汇率
+            actual_rmb      REAL,                -- 实际到账人民币
+            reconcile_status TEXT   DEFAULT 'pending', -- pending/matched/diff
+            remark          TEXT    DEFAULT '',
+            -- ===== 状态 =====
+            sync_status     TEXT    DEFAULT 'pending',
+            sync_error      TEXT    DEFAULT '',
+            raw_json        TEXT,
+            synced_at       TEXT,
+            created_at      TEXT    NOT NULL,
+            updated_at      TEXT    NOT NULL,
+            UNIQUE(shop_id, settlement_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_settle_rec_period
+            ON settlement_reconciliations(period_start);
+        CREATE INDEX IF NOT EXISTS idx_settle_rec_transfer
+            ON settlement_reconciliations(transfer_date);
         """
     )
     # v2.4：多赛狐账号。店铺归属于哪个账号，用于前端分组和同步范围校验。
