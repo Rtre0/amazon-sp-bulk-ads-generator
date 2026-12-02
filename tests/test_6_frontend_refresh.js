@@ -217,6 +217,14 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   await sleep(20);
   check('空数据时提示先加载商品', String(vm.toast).includes('请先加载商品数据'), vm.toast);
 
+  console.log('\n[8] 逐行投放词切分（v2.21.1 回归）');
+  check('单个词', JSON.stringify(vm.splitPcWords('ちゃぶ台')) === '["ちゃぶ台"]',
+        JSON.stringify(vm.splitPcWords('ちゃぶ台')));
+  check('逗号分隔多个词',
+        JSON.stringify(vm.splitPcWords('ちゃぶ台,座卓')) === '["ちゃぶ台","座卓"]',
+        JSON.stringify(vm.splitPcWords('ちゃぶ台,座卓')));
+  check('空词返回空数组', vm.splitPcWords('').length === 0);
+
   console.log('\n' + '='.repeat(78));
   console.log(`结果：PASS ${OK}  FAIL ${FAIL}`);
   console.log('='.repeat(78));
