@@ -58,6 +58,7 @@ const REMATCH_TABLE = {
 };
 
 const fetchLog = [];
+let delayAdCopyPreview = false;
 
 function makeFetch() {
   return async (url, opts = {}) => {
@@ -86,7 +87,7 @@ function makeFetch() {
                     miss_count: miss.length, dict_total: 362 });
     }
     if (u.endsWith('/api/ad-copy/preview')) {
-      return json({
+      const payload = {
         ok: true,
         rows: [{ parent_sku: 'rs175', product_name: '矮桌', image_url: '', orders: 3, qty: 4,
                  cancelled: 1, child_count: 2, tier: 'low', tier_label: '1-3 条 · 优先放量',
@@ -103,6 +104,17 @@ function makeFetch() {
         summary: { parents: 1, campaigns: 1, orders: 3, qty: 4, cancelled: 1,
                    tiers: { none: 0, low: 1, mid: 0, high: 0 } },
         warnings: [],
+      };
+      if (delayAdCopyPreview) return new Promise(resolve => setTimeout(() => resolve(json(payload)), 250));
+      return json(payload);
+    }
+    if (u.endsWith('/api/ad-copy/copy')) {
+      return json({
+        ok: true, created: 1, failed: 0, total: 1,
+        results: [{ success: true, campaign_id: '111',
+                    source_name: 'rs175矮桌-手动-广泛ちゃぶ台',
+                    campaign_name: 'rs175矮桌-手动-广泛ちゃぶ台_复制1' }],
+        failures: [],
       });
     }
     return json({ detail: 'unhandled ' + u }, false);
@@ -319,6 +331,21 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   check('缺词错误说明口径',
         String(vm.acFriendlyReason('投放词无数据：所选范围内没有曝光')).includes('零曝光'));
   check('未知错误保留原文', vm.acFriendlyReason('X-Y-Z') === 'X-Y-Z');
+
+  console.log('\n[12] 复制按钮不会卡在「复制中」');
+  await vm.loadAdCopy();
+  await sleep(30);
+  vm.acRows[0].campaigns[0].selected = true;
+  const originalConfirm = window.confirm;
+  window.confirm = () => true;
+  delayAdCopyPreview = true;  // 模拟刷新预览很慢
+  const pending = vm.createAdCopies();
+  await sleep(40);
+  check('创建请求返回后按钮立即恢复', vm.acCopying === false);
+  await pending;
+  check('后台刷新不阻塞按钮', vm.acCopying === false);
+  window.confirm = originalConfirm;
+  delayAdCopyPreview = false;
 
   console.log('\n' + '='.repeat(78));
   console.log(`结果：PASS ${OK}  FAIL ${FAIL}`);
