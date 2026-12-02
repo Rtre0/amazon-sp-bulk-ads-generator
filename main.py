@@ -60,13 +60,15 @@ from core import scheduler
 from core import shop_daily
 from core import finance
 from core import finance_sync
+from core import finance_v2 as finance2
+from core import finance_sync_v2 as finance_sync2
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.17.0"
+__version__ = "2.18.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -2266,6 +2268,232 @@ def _csv_cell(val: Any) -> str:
     if any(c in s for c in (",", '"', "\n", "\r")):
         return '"' + s.replace('"', '""') + '"'
     return s
+
+
+# ===========================================================================
+# 财务核算 v2.18：月度利润 + 结算对账（两张独立表，互不覆盖）
+# ---------------------------------------------------------------------------
+# 月度利润走 finAmz/shopSummary（严格自然月），结算对账走 settlementSummary
+# （一张结算单一行）。旧的 /api/finance/* 保留不动，前端切换过来后再清理。
+# ===========================================================================
+class FinV2MonthManualRequest(BaseModel):
+    shop_id: str
+    month: str
+    exchange_rate: Optional[float] = None
+    purchase_cost: Optional[float] = None
+    shipping_cost: Optional[float] = None
+    other_cost: Optional[float] = None
+    remark: Optional[str] = None
+
+
+class FinV2MonthRateRequest(BaseModel):
+    month: str
+    rate: float
+    currency: str = "JPY"
+    apply_all: bool = True
+
+
+class FinV2SyncMonthRequest(BaseModel):
+    month: str
+    shop_ids: List[str] = []
+
+
+class FinV2SettlementManualRequest(BaseModel):
+    shop_id: str
+    settlement_id: str
+    actual_rate: Optional[float] = None
+    actual_rmb: Optional[float] = None
+    reconcile_status: Optional[str] = None
+    remark: Optional[str] = None
+
+
+class FinV2SyncSettlementRequest(BaseModel):
+    start: str
+    end: str
+    time_type: str = "settlementStartTime"
+    shop_ids: List[str] = []
+
+
+def _fin_v2_ids(shop_ids: str) -> List[str]:
+    return [x.strip() for x in (shop_ids or "").split(",") if x.strip()]
+
+
+@app.get("/api/finance/v2/month-keys")
+def fin_v2_month_keys():
+    """可选月份（带 has_data），前端首次打开自动落到最近有数据的月份。"""
+    return {"ok": True, "months": finance2.list_month_keys()}
+
+
+@app.get("/api/finance/v2/months")
+def fin_v2_months(month: str = "", shop_ids: str = "", include_tax: bool = False):
+    """一个月度下的所有店铺行。"""
+    if not month:
+        return {"ok": False, "error": "缺少 month"}
+    ids = _fin_v2_ids(shop_ids)
+    rows = finance2.list_months(month, ids, include_tax)
+    return {"ok": True, "month": month, "rows": rows,
+            "total": finance2.summarize_months(rows)}
+
+
+@app.post("/api/finance/v2/month/manual")
+def fin_v2_month_manual(req: FinV2MonthManualRequest):
+    """行内编辑：只更新传进来的字段，没传的保持原样。"""
+    values = req.model_dump(exclude_none=True)
+    values.pop("shop_id", None)
+    values.pop("month", None)
+    if not values:
+        return {"ok": False, "error": "没有要更新的字段"}
+    res = finance2.update_month_manual(req.shop_id, req.month, values)
+    if not res.get("ok"):
+        return res
+    rows = finance2.list_months(req.month, [req.shop_id])
+    return {"ok": True, "row": rows[0] if rows else None,
+            "total": finance2.summarize_months(finance2.list_months(req.month))}
+
+
+@app.post("/api/finance/v2/month/rate")
+def fin_v2_month_rate(req: FinV2MonthRateRequest):
+    """设置本月记账汇率；apply_all 时刷到该月所有行。"""
+    n = finance2.set_month_rate(req.month, req.rate, req.currency, req.apply_all)
+    rows = finance2.list_months(req.month)
+    return {"ok": True, "updated": n, "rows": rows,
+            "total": finance2.summarize_months(rows)}
+
+
+@app.post("/api/finance/v2/sync/month")
+def fin_v2_sync_month(req: FinV2SyncMonthRequest):
+    """按自然月同步。逐店显式传 shop_id（传空数组赛狐会返回别的店）。"""
+    if not req.month:
+        return {"ok": False, "error": "缺少 month"}
+    res = finance_sync2.sync_month(req.month, req.shop_ids)
+    rows = finance2.list_months(req.month)
+    res["rows"] = rows
+    res["total"] = finance2.summarize_months(rows)
+    return res
+
+
+@app.get("/api/finance/v2/settlements")
+def fin_v2_settlements(start: str = "", end: str = "",
+                       time_type: str = "settlementStartTime", shop_ids: str = ""):
+    """结算单列表。time_type 支持 settlementStartTime / transferTime / settlementEndTime。"""
+    if not start or not end:
+        return {"ok": False, "error": "缺少 start / end"}
+    ids = _fin_v2_ids(shop_ids)
+    rows = finance2.list_settlements(start, end, time_type, ids)
+    return {"ok": True, "start": start, "end": end, "time_type": time_type,
+            "rows": rows, "total": finance2.summarize_settlements(rows)}
+
+
+@app.post("/api/finance/v2/settlement/manual")
+def fin_v2_settlement_manual(req: FinV2SettlementManualRequest):
+    values = req.model_dump(exclude_none=True)
+    values.pop("shop_id", None)
+    values.pop("settlement_id", None)
+    if not values:
+        return {"ok": False, "error": "没有要更新的字段"}
+    res = finance2.update_settlement_manual(req.shop_id, req.settlement_id, values)
+    return res
+
+
+@app.post("/api/finance/v2/sync/settlements")
+def fin_v2_sync_settlements(req: FinV2SyncSettlementRequest):
+    if not req.start or not req.end:
+        return {"ok": False, "error": "缺少 start / end"}
+    res = finance_sync2.sync_settlements(req.start, req.end, req.time_type, req.shop_ids)
+    rows = finance2.list_settlements(req.start, req.end, req.time_type)
+    res["rows"] = rows
+    res["total"] = finance2.summarize_settlements(rows)
+    return res
+
+
+@app.get("/api/finance/v2/board")
+def fin_v2_board(start: str = "", end: str = ""):
+    """顶部资金勾稽条：在途资金 = 未结算净收入 + 延迟交易金额。"""
+    if not start or not end:
+        return {"ok": False, "error": "缺少 start / end"}
+    return finance_sync2.board_summary(start, end)
+
+
+@app.post("/api/finance/v2/migrate")
+def fin_v2_migrate():
+    """把旧表的手动成本搬到月度表（幂等，已存在的不覆盖）。"""
+    return {"ok": True, **finance2.migrate_legacy_costs()}
+
+
+@app.get("/api/finance/v2/export/months")
+def fin_v2_export_months(month: str = "", shop_ids: str = ""):
+    if not month:
+        return {"ok": False, "error": "缺少 month"}
+    rows = finance2.list_months(month, _fin_v2_ids(shop_ids))
+    total = finance2.summarize_months(rows)
+    header = ["店铺", "月份", "币种", "销售额", "退款", "净销售额", "税费", "平台佣金",
+              "广告费", "其他杂费", "平台净收入", "汇率", "净收入(¥)", "采购成本(¥)",
+              "运费(¥)", "其他线下(¥)", "净利润(¥)", "利润率", "开票金额", "备注", "状态"]
+    lines = [",".join(header)]
+    for r in rows:
+        lines.append(",".join(_csv_cell(x) for x in (
+            r.get("shop_name"), r.get("biz_month"), r.get("currency"),
+            r.get("gross_sales"), r.get("refunds"), r.get("net_sales"),
+            r.get("sales_tax"), r.get("commission"), r.get("ad_spend"),
+            r.get("other_fees"), r.get("net_revenue"), r.get("exchange_rate"),
+            r.get("net_revenue_rmb"), r.get("purchase_cost"), r.get("shipping_cost"),
+            r.get("other_cost"), r.get("profit_rmb"),
+            f"{float(r['profit_rate']) * 100:.2f}%" if r.get("profit_rate") is not None else "",
+            r.get("invoice_amount"), r.get("remark"), r.get("sync_status"),
+        )))
+    lines.append(",".join(_csv_cell(x) for x in (
+        "合计", month, "", total["gross_sales"], total["refunds"], total["net_sales"],
+        total["sales_tax"], total["commission"], total["ad_spend"], total["other_fees"],
+        total["net_revenue"], "", total["net_revenue_rmb"], total["purchase_cost"],
+        total["shipping_cost"], total["other_cost"], total["profit_rmb"],
+        f"{float(total['profit_rate']) * 100:.2f}%" if total.get("profit_rate") is not None else "",
+        total["invoice_amount"], "", "",
+    )))
+    body = "\r\n".join(lines) + "\r\n"
+    return Response(
+        content=body.encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="profit_{month}.csv"'},
+    )
+
+
+@app.get("/api/finance/v2/export/settlements")
+def fin_v2_export_settlements(start: str = "", end: str = "",
+                              time_type: str = "settlementStartTime", shop_ids: str = ""):
+    if not start or not end:
+        return {"ok": False, "error": "缺少 start / end"}
+    rows = finance2.list_settlements(start, end, time_type, _fin_v2_ids(shop_ids))
+    total = finance2.summarize_settlements(rows)
+    header = ["店铺", "账户类型", "Settlement ID", "结算起", "结算止", "周期状态",
+              "期初余额", "本期销售额", "退款", "支出", "本期净收入", "预留金额(推算)",
+              "应转账金额", "期末余额", "转账状态", "实际转账日",
+              "实际汇率", "实际到账(¥)", "核销状态", "备注"]
+    lines = [",".join(header)]
+    for r in rows:
+        lines.append(",".join(_csv_cell(x) for x in (
+            r.get("shop_name"), r.get("account_type_str"), r.get("settlement_id"),
+            r.get("period_start"), r.get("period_end"), r.get("processing_status_str"),
+            r.get("beginning_balance"), r.get("gross_sales"), r.get("refunds"),
+            r.get("expenditure"), r.get("net_income"), r.get("reserve_amount"),
+            r.get("transfer_amount"), r.get("ending_balance"),
+            r.get("transfer_status_str"), r.get("transfer_date"),
+            r.get("actual_rate"), r.get("actual_rmb"),
+            finance2.RECONCILE_LABELS.get(r.get("reconcile_status") or "pending", ""),
+            r.get("remark"),
+        )))
+    lines.append(",".join(_csv_cell(x) for x in (
+        "合计", "", "", "", "", "",
+        total["beginning_balance"], total["gross_sales"], total["refunds"],
+        total["expenditure"], total["net_income"], total["reserve_amount"],
+        total["transfer_amount"], "", "", "", "", total["actual_rmb"], "", "",
+    )))
+    body = "\r\n".join(lines) + "\r\n"
+    return Response(
+        content=body.encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="settlement_{start}_{end}.csv"'},
+    )
+
 
 
 # ===========================================================================
