@@ -210,6 +210,11 @@
                        activeTab === 'manual' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
         🔍 手动广告 · 搜索词拓词
       </button>
+      <button @click="switchTab('adCopy')"
+              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
+                       activeTab === 'adCopy' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
+        📋 出单复制广告
+      </button>
       <button @click="switchTab('daily')"
               :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
                        activeTab === 'daily' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
@@ -1700,6 +1705,269 @@
         </section>
 
       </template>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ============ TAB：出单复制广告（v2.22）================== -->
+    <!-- ========================================================= -->
+    <div v-show="activeTab === 'adCopy'" class="space-y-5">
+
+      <section class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <h2 class="text-sm font-bold text-slate-800 mb-3.5 border-b border-slate-100 pb-2.5 flex items-center gap-2 flex-wrap">
+          出单商品检索
+          <span class="text-[10px] font-normal px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+            赛狐订单按下单日期 · 自然单 / 广告单都算 · 已取消订单也算作出单
+          </span>
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div class="md:col-span-3">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">① 选择店铺 <span class="text-rose-500">*</span></label>
+            <select v-model="acShopId" @change="acRows = []"
+                    class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option v-for="s in sortedDbShops" :key="'acs' + s.shop_id" :value="String(s.shop_id)">
+                {{ displayNameOfDbShop(s) }}（{{ s.shop_id }}）
+              </option>
+            </select>
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">开始日期</label>
+            <input type="date" v-model="acStart"
+                   class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">结束日期</label>
+            <input type="date" v-model="acEnd"
+                   class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">快捷区间</label>
+            <div class="flex gap-1">
+              <button v-for="n in [7, 30, 90]" :key="'acd' + n" @click="acPreset(n)"
+                      class="px-2 py-1.5 border border-slate-300 hover:bg-slate-50 rounded-lg text-[11px] font-semibold text-slate-600">
+                {{ n }}天
+              </button>
+            </div>
+          </div>
+          <div class="md:col-span-3">
+            <button @click="acNewSearch" :disabled="acLoading || !acShopId"
+                    class="w-full px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+              {{ acLoading ? '拉取中…' : '🔍 拉取出单商品' }}
+            </button>
+          </div>
+        </div>
+        <div v-if="acCookieMismatch" class="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[11px] text-rose-700 leading-5">
+          ⚠️ 当前 Cookie 账号<strong>不包含「{{ acCookieMismatch }}」</strong>，拉数据和创建广告都会失败。
+          请到「同步与 Cookie 设置」切到对应账号，或点「🔄 检测账号」重新核对。
+        </div>
+        <p v-if="acMsg" class="mt-2 text-[11px] leading-5" :class="acMsg.startsWith('拉取失败') ? 'text-rose-600' : 'text-slate-500'">{{ acMsg }}</p>
+        <p class="mt-2 text-[11px] text-slate-400 leading-5">
+          出单商品按父 SKU 聚合；每个父体下面列出赛狐当前读到的全部广告活动。复制时会重新读取原活动配置，
+          新活动名自动加「_复制1」，重名则顺延「_复制2」「_复制3」。广告配置额外回溯 90 天读取，避免所选区间太短漏掉活动。
+        </p>
+      </section>
+
+      <section v-if="acWarnings.length" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-800 leading-5">
+        <div v-for="(w, i) in acWarnings" :key="'acw' + i">• {{ w }}</div>
+      </section>
+
+      <section v-if="acRows.length" class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-slate-500">
+            <strong class="text-slate-800">{{ acRows.length }}</strong> 个出单父体 ·
+            <strong class="text-violet-700">{{ acSelectedCampaigns.length }}</strong> 个广告已选 ·
+            订单 {{ acSummary.orders || 0 }} 笔 · 销量 {{ acSummary.qty || 0 }} 件 ·
+            取消 {{ acSummary.cancelled || 0 }} 笔 ·
+            优先放量 {{ (acSummary.tiers || {}).low || 0 }} ·
+            谨慎 {{ (acSummary.tiers || {}).mid || 0 }} ·
+            不建议 {{ (acSummary.tiers || {}).high || 0 }}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select v-model="acTier"
+                    class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    title="按广告条数分级：优先复制广告少又出过单的父体">
+              <option value="low">只看 1-3 条（优先放量）</option>
+              <option value="none">只看 0 条（还没开）</option>
+              <option value="mid">只看 4-7 条（谨慎）</option>
+              <option value="high">只看 8 条以上（不建议）</option>
+              <option value="all">全部等级</option>
+            </select>
+            <select v-model="acSortMode"
+                    class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="ads">广告少优先</option>
+              <option value="orders">订单多优先</option>
+            </select>
+            <input v-model="acFilter" placeholder="筛选父SKU / 活动名…"
+                   class="w-48 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <button @click="toggleAcAll" :disabled="!acRows.length"
+                    class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs rounded-lg font-medium">
+              {{ acAllSelected ? '取消全选' : '全选广告' }}
+            </button>
+            <button @click="createAdCopies" :disabled="!acSelectedCampaigns.length || acCopying || !!acCookieMismatch"
+                    class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm">
+              {{ acCopying ? '复制中…' : `⚡ 复制选中广告（${acSelectedCampaigns.length}）` }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="acRecentCreations.length" class="mx-4 mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[11px] text-emerald-800 leading-5">
+          <div class="font-bold">✅ 本次新增 {{ acRecentCreations.length }} 条广告，已即时标记在对应父体下面</div>
+          <div class="mt-0.5 break-all">
+            <span v-for="(x, i) in acRecentCreations" :key="'acr' + i" class="inline-block mr-2">
+              {{ x.parent_sku }} → {{ x.name }}<span v-if="i < acRecentCreations.length - 1">；</span>
+            </span>
+          </div>
+          <div class="text-emerald-700/80">原广告已标记「已复制」并取消勾选，列表正在按赛狐最新状态刷新；刷新完成后可再次核对。</div>
+        </div>
+
+        <div v-if="acFailures.length" class="mx-4 mt-3 rounded-lg border border-rose-200 bg-rose-50/70 overflow-hidden">
+          <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-rose-200">
+            <div class="text-xs font-bold text-rose-800">复制失败 {{ acFailures.length }} 项 · 全部原因如下</div>
+            <button @click="acCopyFailures"
+                    class="px-2.5 py-1 border border-rose-300 bg-white hover:bg-rose-100 rounded text-[11px] font-semibold text-rose-700">
+              复制全部原因
+            </button>
+          </div>
+          <div class="max-h-56 overflow-auto divide-y divide-rose-100">
+            <div v-for="(f, i) in acFailures" :key="'acf' + i" class="px-3 py-2 text-[11px] leading-5">
+              <div class="font-semibold text-rose-900">{{ i + 1 }}. {{ f.campaign_name || '（未提交）' }}</div>
+              <div class="text-rose-700 whitespace-pre-wrap break-all">{{ f.reason }}</div>
+              <pre v-if="f.raw" class="mt-1 text-[10px] text-rose-600/80 whitespace-pre-wrap break-all">{{ typeof f.raw === 'string' ? f.raw : JSON.stringify(f.raw) }}</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-4 space-y-3 max-h-[720px] overflow-auto">
+          <div v-for="r in acFilteredRows" :key="'acp' + r.parent_sku" class="border border-slate-200 rounded-xl overflow-hidden">
+            <div class="flex items-center gap-3 px-3 py-3 bg-slate-50 border-b border-slate-100">
+              <input type="checkbox" :checked="acParentSelected(r)" @change="toggleAcParent(r)"
+                     :disabled="!r.campaigns.length"
+                     class="accent-blue-600 w-4 h-4 cursor-pointer" title="选中 / 取消这个父体下的全部广告" />
+              <img v-if="r.image_url && !imgErrors['ac' + r.parent_sku]" :src="imgSrc(r.image_url)" :alt="r.parent_sku"
+                   loading="lazy" referrerpolicy="no-referrer"
+                   @error="imgErrors['ac' + r.parent_sku] = true"
+                   class="w-16 h-16 object-contain rounded border border-slate-200 bg-white shadow-sm
+                          hover:scale-[2.4] hover:z-50 hover:relative hover:shadow-xl transition-transform duration-150 origin-left cursor-zoom-in" />
+              <div v-else class="w-16 h-16 bg-white border border-dashed border-slate-300 rounded flex items-center justify-center text-[10px] text-slate-400">无图</div>
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-bold text-slate-800">{{ r.parent_sku }}</div>
+                <div class="text-[11px] text-slate-500 truncate" :title="r.product_name">{{ r.product_name || '—' }}</div>
+                <div class="text-[10px] text-slate-400 truncate" :title="r.raw_name">{{ r.raw_name || '商品信息来自本地商品库' }}</div>
+                <div v-if="r.order_dates && r.order_dates.length" class="mt-0.5 text-[10px] text-slate-500">
+                  最近出单：{{ r.order_dates.join('、') }}
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span class="px-2 py-0.5 rounded-md border font-semibold" :class="acTierClass(r.tier)">{{ r.tier_label }}</span>
+                <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">订单 {{ r.orders }}</span>
+                <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">销量 {{ r.qty }}</span>
+                <span v-if="r.cancelled" class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">取消 {{ r.cancelled }}</span>
+                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">{{ r.child_count }} 子体</span>
+                <span class="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200">{{ r.campaigns.length }} 个广告（开 {{ r.enabled_count || 0 }} / 停 {{ r.paused_count || 0 }}）</span>
+                <span v-if="r.ad_cost || r.ad_orders" class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200"
+                      :title="`广告销售额 ¥${r.ad_sales || 0}`">
+                  广告花费 ¥{{ r.ad_cost || 0 }} · 广告单 {{ r.ad_orders || 0 }}
+                </span>
+                <span v-if="r.last_order_date" class="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200">
+                  最近出单 {{ r.last_order_date }}
+                </span>
+                <button @click="toggleAcExpand(r.parent_sku)"
+                        class="px-2 py-0.5 rounded-md border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold">
+                  {{ acExpanded[r.parent_sku] ? '收起广告' : `展开广告 (${r.campaigns.length})` }}
+                </button>
+              </div>
+            </div>
+
+            <div v-if="r.campaigns.length && acExpanded[r.parent_sku]" class="overflow-x-auto">
+              <table class="w-full text-xs min-w-[1480px]">
+                <thead class="bg-white text-slate-500 border-b border-slate-100">
+                  <tr>
+                    <th class="p-2 w-10 text-center">选</th>
+                    <th class="p-2 text-left whitespace-nowrap">广告活动名称</th>
+                    <th class="p-2 text-center whitespace-nowrap">状态</th>
+                    <th class="p-2 text-center whitespace-nowrap">类型</th>
+                    <th class="p-2 text-center whitespace-nowrap">竞价策略</th>
+                    <th class="p-2 text-right whitespace-nowrap">日预算</th>
+                    <th class="p-2 text-right whitespace-nowrap">默认竞价</th>
+                    <th class="p-2 text-center whitespace-nowrap">广告商品</th>
+                    <th class="p-2 text-center whitespace-nowrap">关键词</th>
+                    <th class="p-2 text-center whitespace-nowrap">商品投放</th>
+                    <th class="p-2 text-center whitespace-nowrap">自动竞价</th>
+                    <th class="p-2 text-right whitespace-nowrap" title="所选回溯区间内的广告曝光">曝光</th>
+                    <th class="p-2 text-right whitespace-nowrap">点击</th>
+                    <th class="p-2 text-right whitespace-nowrap" title="所选回溯区间内的广告花费">花费</th>
+                    <th class="p-2 text-right whitespace-nowrap">广告单</th>
+                    <th class="p-2 text-right whitespace-nowrap">销售额</th>
+                    <th class="p-2 text-right whitespace-nowrap" title="广告花费 ÷ 广告销售额">ACOS</th>
+                    <th class="p-2 text-right whitespace-nowrap" title="广告销售额 ÷ 广告花费">ROAS</th>
+                    <th class="p-2 text-left whitespace-nowrap">配置提示</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <tr v-for="c in r.campaigns" :key="'acc' + c.campaign_id" class="hover:bg-blue-50/40">
+                    <td class="p-2 text-center">
+                      <input type="checkbox" v-model="c.selected" :disabled="c.copied || c.just_created"
+                             class="accent-blue-600 w-4 h-4 disabled:opacity-40 disabled:cursor-not-allowed"
+                             :title="c.copied ? '本次已复制，取消勾选后刷新即可再次选择' : c.just_created ? '这是刚刚复制出来的新活动' : '选择复制这条广告'" />
+                    </td>
+                    <td class="p-2 text-left">
+                      <div class="font-semibold" :class="c.just_created ? 'text-emerald-700' : 'text-slate-800'">{{ c.name }}</div>
+                      <div class="text-[10px] text-slate-400">{{ c.campaign_id }}</div>
+                      <div v-if="c.copied" class="text-[10px] text-emerald-700 font-semibold">✓ 本次已复制</div>
+                      <div v-if="c.just_created" class="text-[10px] text-emerald-700 font-semibold">✓ 刚刚创建</div>
+                    </td>
+                    <td class="p-2 text-center">
+                      <span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold border"
+                            :class="c.state === 'enabled'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-500 border-slate-200'">{{ c.state_label }}</span>
+                    </td>
+                    <td class="p-2 text-center">{{ c.type_label }}</td>
+                    <td class="p-2 text-center text-[11px] text-slate-600">{{ c.strategy }}</td>
+                    <td class="p-2 text-right tabular-nums">{{ c.daily_budget }}</td>
+                    <td class="p-2 text-right tabular-nums">{{ c.default_bid || '—' }}</td>
+                    <td class="p-2 text-center tabular-nums">{{ c.product_count }}</td>
+                    <td class="p-2 text-center tabular-nums">{{ c.keyword_count }}</td>
+                    <td class="p-2 text-center tabular-nums">{{ c.targeting_count }}</td>
+                    <td class="p-2 text-center tabular-nums">{{ c.auto_bid_count || '—' }}</td>
+                    <td class="p-2 text-right tabular-nums">{{ (c.performance || {}).impressions || 0 }}</td>
+                    <td class="p-2 text-right tabular-nums">{{ (c.performance || {}).clicks || 0 }}</td>
+                    <td class="p-2 text-right tabular-nums">{{ (c.performance || {}).ad_cost || 0 }}</td>
+                    <td class="p-2 text-right tabular-nums">{{ (c.performance || {}).ad_orders || 0 }}</td>
+                    <td class="p-2 text-right tabular-nums">{{ (c.performance || {}).ad_sales || 0 }}</td>
+                    <td class="p-2 text-right tabular-nums" :title="`CPC ${(c.performance || {}).cpc || 0}`">
+                      {{ (c.performance || {}).acos || 0 }}%
+                    </td>
+                    <td class="p-2 text-right tabular-nums font-semibold"
+                        :class="(c.performance || {}).roas >= 5 ? 'text-emerald-700' : (c.performance || {}).roas > 0 ? 'text-amber-700' : 'text-slate-400'">
+                      {{ (c.performance || {}).roas || 0 }}
+                    </td>
+                    <td class="p-2 text-left text-[10px] text-amber-700">{{ c.config_note || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div v-else-if="r.campaigns.length" class="px-3 py-2.5 text-[11px] text-slate-400">
+              广告已折叠 —— 点卡片右上角「展开广告 ({{ r.campaigns.length }})」查看每条广告的表现并选择复制。
+            </div>
+            <div v-else class="px-3 py-2.5 text-[11px] text-slate-400">
+              所选范围内没有读到这个父体的广告活动；可以拉长下单区间或检查赛狐账号。
+            </div>
+          </div>
+          <div v-if="!acFilteredRows.length" class="py-8 text-center text-xs text-slate-400">没有符合筛选条件的父体</div>
+        </div>
+
+        <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 leading-5">
+          <strong class="text-slate-700">先挑广告少的父体</strong>：默认只看「1-3 条广告」且按广告条数少的排在前面；8 条以上的父体单独归类，通常没必要再复制，
+          避免左脚踩右脚把广告费堆起来。每条广告的表现取自投放报表（曝光 / 点击 / 花费 / 广告单 / ACOS），悬停 ACOS 还能看 CPC 和 ROAS。<br />
+          <strong class="text-slate-700">还原口径</strong>：赛狐没有「读取单活动完整配置」接口，复制内容由广告列表 + 广告商品 + 投放报表拼出。
+          区间内零曝光的词不会出现在报表里，复制后可能缺词；配置提示会标出来。关键词与商品投放同时存在时会拆成两条活动，第二条名称带「_ASIN」。
+        </div>
+      </section>
+
+      <section v-else class="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-400 text-xs leading-6">
+        还没有出单结果 —— 先选店铺和时间范围，再点「🔍 拉取出单商品」。<br />
+        已取消的订单也会列出，但销量件数按未取消订单计算。
+      </section>
     </div>
 
     <!-- ========================================================= -->
@@ -5862,6 +6130,260 @@
           }
         };
 
+        /* ============ 出单复制广告（v2.22） ============ */
+        const acShopId = ref('');
+        const acStart = ref(daysAgo(29));
+        const acEnd = ref(daysAgo(0));
+        const acRows = ref([]);
+        const acSummary = ref({});
+        const acRange = ref({});
+        const acWarnings = ref([]);
+        const acFilter = ref('');
+        // 默认先看「1-3 条广告」的父体：这些最值得再复制一条放量
+        const acTier = ref('low');
+        const acSortMode = ref('ads');
+        const acMsg = ref('');
+        const acLoading = ref(false);
+        const acCopying = ref(false);
+        const acFailures = ref([]);
+        const acLastResult = ref(null);
+        const acExpanded = ref({});          // {父SKU: true} 广告列表折叠状态
+        const acRecentCreations = ref([]);   // 刚复制成功、等待后端刷新确认的广告
+
+        const acCookieMismatch = computed(() => {
+          if (!acShopId.value) return '';
+          const shopNameOf = (sid) => {
+            const s = dbShops.value.find(x => String(x.shop_id) === String(sid));
+            return (s && (s.shop_name || s.shop_id)) || String(sid);
+          };
+          const active = accounts.value.find(a => a.active);
+          if (active && active.shops && active.shops.length) {
+            const ok = active.shops.some(x => String(x.shop_id) === String(acShopId.value));
+            return ok ? '' : (active.label || shopNameOf(acShopId.value));
+          }
+          if (!shopAccess.value || !shopAccess.value.ok) return '';
+          const hit = (shopAccess.value.missing || [])
+            .find(m => String(m.shop_id) === String(acShopId.value));
+          return hit ? (hit.shop_name || hit.shop_id) : '';
+        });
+
+        const AC_TIER_ORDER = { none: 0, low: 1, mid: 2, high: 3 };
+        const acTierClass = (tier) => ({
+          none: 'bg-slate-100 text-slate-600 border-slate-200',
+          low: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+          mid: 'bg-amber-50 text-amber-700 border-amber-200',
+          high: 'bg-rose-50 text-rose-700 border-rose-200',
+        }[tier] || 'bg-slate-100 text-slate-600 border-slate-200');
+        const acFilteredRows = computed(() => {
+          let rows = acRows.value;
+          if (acTier.value !== 'all') rows = rows.filter(r => r.tier === acTier.value);
+          const kw = acFilter.value.trim().toLowerCase();
+          if (kw) {
+            rows = rows.filter(r =>
+              String(r.parent_sku || '').toLowerCase().includes(kw)
+              || String(r.product_name || '').toLowerCase().includes(kw)
+              || (r.campaigns || []).some(c => String(c.name || '').toLowerCase().includes(kw)));
+          }
+          const out = [...rows];
+          out.sort((a, b) => {
+            const ta = AC_TIER_ORDER[a.tier] ?? 9, tb = AC_TIER_ORDER[b.tier] ?? 9;
+            if (acSortMode.value === 'orders') return (b.orders || 0) - (a.orders || 0) || ta - tb;
+            return ta - tb || (b.orders || 0) - (a.orders || 0);
+          });
+          return out;
+        });
+        const acCopyable = (c) => !c.copied && !c.just_created;
+        const acSelectedCampaigns = computed(() => {
+          const out = [];
+          acRows.value.forEach(r => (r.campaigns || []).forEach(c => {
+            if (c.selected && acCopyable(c)) out.push({ parent_sku: r.parent_sku, campaign: c });
+          }));
+          return out;
+        });
+        const acAllSelected = computed(() => {
+          const total = acRows.value.reduce((s, r) =>
+            s + (r.campaigns || []).filter(acCopyable).length, 0);
+          return total > 0 && acSelectedCampaigns.value.length === total;
+        });
+        const acParentSelected = (r) => {
+          const list = (r.campaigns || []).filter(acCopyable);
+          return !!list.length && list.every(c => !!c.selected);
+        };
+        const toggleAcExpand = (parent) => {
+          acExpanded.value = { ...acExpanded.value, [parent]: !acExpanded.value[parent] };
+        };
+        const acNewSearch = async () => {
+          acRecentCreations.value = [];
+          acFailures.value = [];
+          await loadAdCopy();
+        };
+        const toggleAcParent = (r) => {
+          const next = !acParentSelected(r);
+          (r.campaigns || []).filter(acCopyable).forEach(c => { c.selected = next; });
+        };
+        const toggleAcAll = () => {
+          const next = !acAllSelected.value;
+          acRows.value.forEach(r =>
+            (r.campaigns || []).filter(acCopyable).forEach(c => { c.selected = next; }));
+        };
+        const acPreset = (days) => {
+          acEnd.value = daysAgo(0);
+          acStart.value = daysAgo(Math.max(1, Number(days) || 30) - 1);
+        };
+
+        const AC_FAILURE_HINTS = [
+          [/没有店铺访问权限|360000/i, '当前 Cookie 账号不含这家店，赛狐拒绝访问。请到「同步与 Cookie 设置」切换到包含该店铺的账号。'],
+          [/Cookie|登录态|2001/i, '赛狐登录态失效，请重新粘贴当前账号页面的 Cookie。'],
+          [/没有可复制的商品|广告组里没有商品|不完整/, '原广告在赛狐里没有广告商品，复制会建出「不完整」活动，已跳过。'],
+          [/没有可还原的投放词|无数据|零曝光/, '所选回溯范围内没有读到投放词（零曝光的词不会出现在赛狐报表中），需到赛狐后台核对后手动补词。'],
+          [/重名|已存在|duplicate/i, '活动名重复，请重新检索后再复制；新名称会自动顺延 _复制2 / _复制3。'],
+          [/预算|竞价|bid|budget/i, '预算或竞价不合法，请到赛狐后台查看原活动配置后调整。'],
+        ];
+        const acFriendlyReason = (raw) => {
+          const s = String(raw || '');
+          if (!s) return '赛狐没有返回错误详情';
+          const hit = AC_FAILURE_HINTS.find(([re]) => re.test(s));
+          return hit ? `${hit[1]}（原始返回：${s}）` : s;
+        };
+        const acCopyFailures = async () => {
+          const text = acFailures.value.map((f, i) =>
+            `${i + 1}. ${f.campaign_name || '（未提交）'}：${typeof f.raw === 'string' ? f.raw : JSON.stringify(f.raw || '')}\n原因：${f.reason}`
+          ).join('\n');
+          try {
+            await navigator.clipboard.writeText(text);
+            showToast('失败原因已复制');
+          } catch (e) {
+            showToast('复制失败，请直接选中文字复制');
+          }
+        };
+
+        const acApplyCopyResults = (results) => {
+          const successes = (results || []).filter(r => r.success);
+          if (!successes.length) return [];
+          const byId = new Map();
+          acRows.value.forEach(r => (r.campaigns || []).forEach(c =>
+            byId.set(String(c.campaign_id), { parent: r, campaign: c })));
+          const stamp = Date.now();
+          const created = [];
+          successes.forEach((res, i) => {
+            const hit = byId.get(String(res.campaign_id));
+            const parentSku = hit ? hit.parent.parent_sku : '—';
+            created.push({ parent_sku: parentSku, name: res.campaign_name || res.source_name });
+            if (!hit) return;
+            hit.campaign.copied = true;
+            hit.campaign.selected = false;
+            hit.parent.campaigns.push({
+              ...hit.campaign,
+              campaign_id: `new_${stamp}_${i}`,
+              name: res.campaign_name || `${hit.campaign.name}_复制`,
+              state: 'just_created',
+              state_label: '刚刚创建',
+              selected: false,
+              copied: false,
+              just_created: true,
+              config_note: '刚刚复制创建，等待刷新确认',
+              performance: { impressions: 0, clicks: 0, ad_cost: 0, ad_orders: 0,
+                             ad_sales: 0, ctr: 0, cpc: 0, acos: 0, roas: 0 },
+            });
+            hit.parent.campaign_count = (hit.parent.campaign_count || 0) + 1;
+            hit.parent.enabled_count = (hit.parent.enabled_count || 0) + 1;
+            acExpanded.value = { ...acExpanded.value, [parentSku]: true };
+          });
+          acRecentCreations.value = created;
+          return created;
+        };
+
+        const loadAdCopy = async (clearFailures = true) => {
+          if (!acShopId.value) { showToast('请先选择店铺'); return; }
+          if (acCookieMismatch.value) {
+            acMsg.value = `当前 Cookie 账号不含「${acCookieMismatch.value}」，请先切换账号`;
+            showToast('当前 Cookie 不是这家店的，无法拉数据');
+            return;
+          }
+          acLoading.value = true;
+          acMsg.value = '';
+          if (clearFailures) acFailures.value = [];
+          try {
+            const res = await fetch('/api/ad-copy/preview', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ shop_id: acShopId.value, start_date: acStart.value, end_date: acEnd.value })
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d));
+            acRows.value = (d.rows || []).map(r => ({
+              ...r,
+              campaigns: (r.campaigns || []).map(c => ({ ...c, selected: false }))
+            }));
+            acSummary.value = d.summary || {};
+            acRange.value = d.range || {};
+            acWarnings.value = d.warnings || [];
+            acMsg.value = `已拉取 ${acRows.value.length} 个出单父体 / ${acSummary.value.campaigns || 0} 个广告活动`;
+          } catch (e) {
+            acMsg.value = `拉取失败：${e.message || '网络异常'}`;
+            showToast(acMsg.value);
+          } finally {
+            acLoading.value = false;
+          }
+        };
+
+        const createAdCopies = async () => {
+          const ids = acSelectedCampaigns.value.map(x => x.campaign.campaign_id);
+          if (!ids.length) { showToast('请先勾选要复制的广告'); return; }
+          if (acCookieMismatch.value) {
+            acFailures.value = [{
+              campaign_name: `店铺 ${acShopId.value}`,
+              reason: acFriendlyReason(`当前 Cookie 账号不含「${acCookieMismatch.value}」，赛狐会返回 360000 没有店铺访问权限`),
+              raw: '',
+            }];
+            showToast('Cookie 不是这家店的，失败原因见下方红框');
+            return;
+          }
+          if (!window.confirm(
+            `即将复制 ${ids.length} 条广告活动。\n` +
+            '新活动名自动加「_复制1」，重名则顺延；关键词与商品投放混投会拆成两条。\n\n确定继续？')) return;
+          acCopying.value = true;
+          try {
+            const res = await fetch('/api/ad-copy/copy', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: acShopId.value,
+                start_date: acStart.value,
+                end_date: acEnd.value,
+                campaign_ids: ids,
+              })
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d));
+            acLastResult.value = d;
+            acFailures.value = (d.failures || []).map(f => ({
+              campaign_name: f.campaign_name,
+              reason: acFriendlyReason(f.reason),
+              raw: f.raw,
+            }));
+
+            // 先即时更新前端：原活动标记「已复制」并取消勾选，新活动先插进对应父体，
+            // 用户立刻看到「创建完毕 / 新增几条」，不用等赛狐刷新完成才敢继续点。
+            const created = acApplyCopyResults(d.results || []);
+            if (created.length) {
+              acMsg.value = `本次已创建 ${created.length} 条广告，前端已即时标记，正在按赛狐最新状态刷新…`;
+              showToast(acMsg.value);
+              await nextTick();
+            }
+            if (!created.length) {
+              acMsg.value = `复制完成：成功 0 条 / 失败 ${d.failed || 0} 条，原因见下方红框`;
+              showToast(acMsg.value);
+            }
+            if (d.created) await loadAdCopy(false);
+          } catch (e) {
+            acFailures.value = [{ campaign_name: '（请求未提交）', reason: acFriendlyReason(e.message), raw: '' }];
+            showToast('复制失败：' + (e.message || '网络异常'));
+          } finally {
+            acCopying.value = false;
+          }
+        };
+
         /* ============ 定时任务 ============ */
         const schedStatus = ref({ running: false, timezone: 'Asia/Tokyo', jobs: [], valid_days: [] });
         const schedBusy = ref(false);
@@ -6592,6 +7114,12 @@
             if (!mtRows.value.length) await loadSearchTerms();
             await loadManualProducts();
           }
+          if (tab === 'adCopy') {
+            if (!dbShops.value.length) await loadDbShops();
+            if (!acShopId.value && sortedDbShops.value.length) {
+              acShopId.value = String(sortedDbShops.value[0].shop_id);
+            }
+          }
           if (tab === 'daily') {
             await loadDailyTable();
           }
@@ -6728,6 +7256,13 @@
           pcMatchSummary, loadCategories, onCategoryChange, saveCategory, removeCategory,
           togglePcMatchType, matchCategory, togglePcAll, pcCampaignName,
           buildCategoryCampaigns, exportCategoryBulk, createCategoryViaApi,
+          /* 出单复制广告 v2.22 */
+          acShopId, acStart, acEnd, acRows, acSummary, acRange, acWarnings,
+          acFilter, acTier, acSortMode, acMsg, acLoading, acCopying, acFailures, acLastResult,
+          acExpanded, acRecentCreations, toggleAcExpand, acNewSearch, acApplyCopyResults,
+          acCookieMismatch, acFilteredRows, acSelectedCampaigns, acAllSelected,
+          acTierClass, acParentSelected, toggleAcParent, toggleAcAll, acPreset,
+          acFriendlyReason, acCopyFailures, loadAdCopy, createAdCopies,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
