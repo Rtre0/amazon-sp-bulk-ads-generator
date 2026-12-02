@@ -231,6 +231,32 @@ urllib.request.urlopen(urllib.request.Request(
 check("清理测试词条",
       json.loads(urllib.request.urlopen(f"{API}/api/dictionary/stats", timeout=20).read())["total_count"] == after)
 
+# ---------------------------------------------------------------------------
+# v2.19.1：广告组没有商品的活动必须被拦下
+#   赛狐收到空 products 时仍会把活动和广告组建出来，但广告组里没有商品，
+#   亚马逊标 CAMPAIGN_INCOMPLETE（「不完整」），用户以为开好了其实没投。
+#   这里验证接口在调用赛狐之前就拒掉，不产生脏数据。
+# ---------------------------------------------------------------------------
+print("\n[manual-ads] 空商品活动拦截")
+try:
+    resp9 = post_json(f"{API}/api/manual-ads/create-via-api", {
+        "shop_id": "563248",
+        "campaigns": [{
+            "campaign_name": "__wb_test_empty_products__",
+            "products": [],
+            "keywords": [{"keyword_text": "wb test", "match_type": "exact", "bid": 15}],
+        }],
+    })
+    d9 = json.loads(resp9.read().decode("utf-8"))
+    r0 = (d9.get("results") or [{}])[0]
+    check("空商品活动被拦下", r0.get("success") is False, str(r0.get("success")))
+    check("原因写明「广告组里没有商品」",
+          any("没有商品" in str(e) for e in (r0.get("errors") or [])),
+          str(r0.get("errors"))[:90])
+except urllib.error.HTTPError as exc:
+    # 没配 Cookie 的机器上接口会先返回 401，这条用例跳过
+    check("空商品活动被拦下（无 Cookie 跳过）", exc.code == 401, f"HTTP {exc.code}")
+
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
 print("=" * 78)
