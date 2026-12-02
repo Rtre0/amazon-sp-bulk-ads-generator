@@ -52,6 +52,7 @@ from core.bulk_generator import generate_bulk_excel, generate_manual_keyword_bul
 from core.parser import parse_sellfox_excel_multi_shop
 from core.translator import noun_matcher
 from core import ad_coverage
+from core import ad_copy as adc
 from core import database as db
 from core import paths
 from core import product_category as pcat
@@ -69,7 +70,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.21.4"
+__version__ = "2.22.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -220,6 +221,23 @@ class SearchTermQueryRequest(BaseModel):
     limit: int = 500
     dimension: str = "keyword"   # keyword=用户搜索词 / asin=投放产生 ASIN
     aggregate: bool = True       # 按查询区间汇总成一行（对齐赛狐区间报表）
+
+
+class AdCopyPreviewRequest(BaseModel):
+    """出单复制广告：按店铺 + 下单日期区间拉出单父体及其广告活动。"""
+
+    shop_id: str
+    start_date: str = ""
+    end_date: str = ""
+
+
+class AdCopyCreateRequest(BaseModel):
+    """出单复制广告：按原活动 ID 重新创建（配置由服务端重新读取，不信任前端）。"""
+
+    shop_id: str
+    start_date: str = ""
+    end_date: str = ""
+    campaign_ids: List[str] = []
 
 
 # ===========================================================================
@@ -1921,6 +1939,262 @@ def match_product_category(req: CategoryMatchRequest):
         "summary": pcat.build_category_summary(parents),
         "terms": {"zh": zh, "ja": ja, "exclude": ex,
                   "title": ja if req.title_keywords.strip() else []},
+    }
+
+
+# ===========================================================================
+# v2.22 出单复制广告
+# ===========================================================================
+def _ad_copy_range(start_date: str, end_date: str) -> tuple:
+    """校验出单区间；留空时默认最近 30 天（含当天）。"""
+    today = datetime.date.today()
+    try:
+        end = datetime.date.fromisoformat(end_date) if end_date else today
+        start = datetime.date.fromisoformat(start_date) if start_date else end - datetime.timedelta(days=29)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="日期格式必须是 YYYY-MM-DD") from exc
+    if end < start:
+        raise HTTPException(status_code=400, detail="结束日期不能早于开始日期")
+    if (end - start).days > 365:
+        raise HTTPException(status_code=400, detail="出单区间最多支持 365 天")
+    return start.isoformat(), end.isoformat()
+
+
+def _ad_copy_campaign_window(end_date: str) -> str:
+    """广告配置回溯窗口：当前活动可能早于所选出单区间，固定多看 90 天。"""
+    end = datetime.date.fromisoformat(end_date)
+    return (end - datetime.timedelta(days=89)).isoformat()
+
+
+def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str) -> tuple:
+    """拉出单父体 + 广告配置，返回 ``(预览数据, 原始活动列表)``。"""
+    shop = db.get_shop(shop_id)
+    if not shop:
+        raise HTTPException(status_code=404, detail=f"店铺不存在：{shop_id}")
+    if not sf.has_valid_cookies():
+        raise HTTPException(
+            status_code=401,
+            detail="赛狐 Cookie 未配置或已过期，请先在「同步与 Cookie 设置」导入登录态",
+        )
+
+    parents = db.get_parent_sku_map(shop_id)
+    meta = {str(g.get("parent_sku") or ""): g
+            for g in db.get_products_grouped_by_parent(shop_id)}
+    warnings: List[str] = []
+    if not parents:
+        warnings.append("本地库暂无该店铺商品，请先同步商品；出单商品无法归到父 SKU 时不会列出")
+
+    cfg_start = _ad_copy_campaign_window(end_date)
+    campaigns: List[Dict[str, Any]] = []
+    ad_products: List[Dict[str, Any]] = []
+    search_rows: List[Dict[str, Any]] = []
+    context = (sf.use_account(str(shop.get("account_id") or ""))
+               if shop.get("account_id") else contextlib.nullcontext())
+    try:
+        with context:
+            if not sf.has_valid_cookies():
+                raise HTTPException(
+                    status_code=401,
+                    detail="该店铺绑定的赛狐账号没有有效 Cookie，请到「同步与 Cookie 设置」切换账号",
+                )
+            campaigns = sf.fetch_all_campaigns(shop_id, cfg_start, end_date)
+            campaign_ids = [str(c.get("campaignId") or "") for c in campaigns if c.get("campaignId")]
+            if campaign_ids:
+                try:
+                    ad_products = sf.fetch_ad_products(shop_id, campaign_ids, cfg_start, end_date)
+                except Exception as exc:  # noqa: BLE001 - 降级成活动名兜底认父体
+                    warnings.append(f"广告商品接口读取失败：{exc}")
+                for dim in ("searchKeyword", "searchAsin"):
+                    try:
+                        rows = sf.fetch_search_terms(shop_id, campaign_ids, cfg_start, end_date, dim)
+                    except Exception as exc:  # noqa: BLE001 - 词读不到就提示手动补
+                        warnings.append(f"投放数据（{dim}）读取失败：{exc}")
+                        rows = []
+                    for row in rows:
+                        row["_ad_copy_dimension"] = dim
+                        search_rows.append(row)
+            from core import product_sales as ps
+            orders = ps.fetch_shop_orders(shop_id, start_date, end_date)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 前端要拿到可操作的失败原因
+        raise HTTPException(status_code=502, detail=f"读取赛狐数据失败：{exc}") from exc
+
+    from core import product_sales as ps
+    order_parents, order_stats = adc.build_order_parents(
+        orders,
+        {**db.get_parent_asin_map(shop_id), **db.get_child_asin_map(shop_id)},
+        parents.keys(),
+        msku_to_parent=db.get_msku_sku_map(shop_id),
+        parent_asin_to_parent=db.get_parent_asin_map(shop_id),
+        sku_prefix_matcher=ps._match_by_sku_prefix,
+    )
+    index = adc.build_campaign_index(campaigns, ad_products, search_rows, parents)
+
+    rows: List[Dict[str, Any]] = []
+    for parent_sku, stat in order_parents.items():
+        info = meta.get(parent_sku, {})
+        items = []
+        for cfg in index.get(parent_sku, {}).values():
+            items.append({
+                **cfg,
+                "type_label": "自动" if cfg["targeting_type"].lower() == "auto" else "手动",
+                "state_label": {"enabled": "已开启", "paused": "已暂停"}.get(
+                    cfg["state"], cfg["state"] or "未知"),
+                "keyword_count": len(cfg.get("keywords") or []),
+                "targeting_count": len(cfg.get("targetings") or []),
+                "auto_bid_count": len(cfg.get("auto_bids") or []),
+                "product_count": len(cfg.get("products") or []),
+            })
+        items.sort(key=lambda x: (x.get("state") != "enabled", x.get("name") or ""))
+        tier = adc.ad_count_tier(len(items))
+        rows.append({
+            "parent_sku": parent_sku,
+            "product_name": info.get("product_name") or "",
+            "raw_name": info.get("raw_name") or "",
+            # 商品信息一律取本地商品库；订单里的图片只作为本地缺图时的兜底
+            "image_url": info.get("image_url") or stat["images"] or "",
+            "child_count": len(info.get("children") or []),
+            "orders": stat["orders"],
+            "order_ids": stat["order_ids"],
+            "qty": stat["qty"],
+            "cancelled": stat["cancelled"],
+            "first_order_date": stat["first_order_date"],
+            "last_order_date": stat["last_order_date"],
+            "order_dates": stat["order_dates"],
+            "campaign_count": len(items),
+            "enabled_count": sum(1 for c in items if c["state"] == "enabled"),
+            "paused_count": sum(1 for c in items if c["state"] == "paused"),
+            "ad_cost": round(sum((c["performance"] or {}).get("ad_cost", 0) for c in items), 2),
+            "ad_orders": sum((c["performance"] or {}).get("ad_orders", 0) for c in items),
+            "ad_sales": round(sum((c["performance"] or {}).get("ad_sales", 0) for c in items), 2),
+            **tier,
+            "campaigns": items,
+        })
+    tier_order = {"none": 0, "low": 1, "mid": 2, "high": 3}
+    rows.sort(key=lambda r: (tier_order.get(r["tier"], 9), -r["orders"], -r["qty"], r["parent_sku"]))
+
+    if not campaigns:
+        warnings.append("所选范围内没有读到广告活动；复制依赖赛狐广告列表，请扩大下单区间或检查账号权限")
+    if order_stats.get("unmapped_items"):
+        warnings.append(f"有 {order_stats['unmapped_items']} 条订单明细认不出父 SKU，未列入；通常是商品库未同步")
+
+    preview = {
+        "ok": True,
+        "shop_id": shop_id,
+        "range": {
+            "start": start_date, "end": end_date,
+            "campaign_start": cfg_start,
+            "note": "出单按下单日期；广告配置额外回溯 90 天读取当前活动",
+        },
+        "rows": rows,
+        "summary": {
+            "parents": len(rows),
+            "campaigns": sum(len(r["campaigns"]) for r in rows),
+            "orders": sum(r["orders"] for r in rows),
+            "qty": sum(r["qty"] for r in rows),
+            "cancelled": sum(r["cancelled"] for r in rows),
+            "order_rows": len(orders),
+            "tiers": {t: sum(1 for r in rows if r["tier"] == t)
+                      for t in ("none", "low", "mid", "high")},
+        },
+        "warnings": warnings,
+    }
+    return preview, campaigns
+
+
+@app.post("/api/ad-copy/preview")
+def preview_ad_copy(req: AdCopyPreviewRequest):
+    """按店铺 + 下单区间列出出单父体，以及每个父体下读到的全部广告活动。"""
+    start_date, end_date = _ad_copy_range(req.start_date, req.end_date)
+    preview, _ = _ad_copy_snapshot(req.shop_id, start_date, end_date)
+    return preview
+
+
+@app.post("/api/ad-copy/copy")
+def create_ad_copy(req: AdCopyCreateRequest):
+    """按原活动配置重新创建广告；名称自动顺延 ``原名_复制N``。"""
+    if not req.campaign_ids:
+        raise HTTPException(status_code=400, detail="请至少选择一个要复制的广告活动")
+    start_date, end_date = _ad_copy_range(req.start_date, req.end_date)
+    preview, campaigns = _ad_copy_snapshot(req.shop_id, start_date, end_date)
+
+    flat: Dict[str, Dict[str, Any]] = {}
+    for row in preview["rows"]:
+        for cfg in row["campaigns"]:
+            flat[cfg["campaign_id"]] = cfg
+    existing = [str(c.get("name") or "") for c in campaigns]
+    reserved = {name.lower() for name in existing if name}
+
+    shop = db.get_shop(req.shop_id) or {}
+    context = (sf.use_account(str(shop.get("account_id") or ""))
+               if shop.get("account_id") else contextlib.nullcontext())
+
+    results: List[Dict[str, Any]] = []
+    failures: List[Dict[str, Any]] = []
+    created = 0
+    with context:
+        for campaign_id in dict.fromkeys(req.campaign_ids):
+            cfg = flat.get(str(campaign_id))
+            if not cfg:
+                failures.append({
+                    "campaign_id": str(campaign_id),
+                    "campaign_name": str(campaign_id),
+                    "reason": "这个活动不在当前预览结果里，请重新检索后再复制",
+                    "raw": "",
+                })
+                continue
+            try:
+                new_name = adc.next_copy_name(cfg.get("name") or "广告活动", reserved)
+                payloads = adc.copy_payloads(cfg, req.shop_id, new_name)
+            except Exception as exc:  # noqa: BLE001 - 配置不完整也写进失败集
+                failures.append({
+                    "campaign_id": str(campaign_id),
+                    "campaign_name": cfg.get("name") or "",
+                    "reason": str(exc),
+                    "raw": cfg.get("config_note") or "",
+                })
+                continue
+
+            for payload in payloads:
+                payload_name = str((payload.get("spCampaignInfo") or {}).get("name") or new_name)
+                reserved.add(payload_name.lower())
+                target_type = "asin" if not (payload.get("spTargetInfo") or {}).get("keywordTarget") else "keyword"
+                try:
+                    resp = sf.create_sp_ad(payload)
+                    check = sf.check_create_result(resp)
+                except Exception as exc:  # noqa: BLE001 - 网络异常也要逐条留痕
+                    check = {"success": False, "errors": [str(exc)]}
+                    resp = {}
+                if check.get("success"):
+                    created += 1
+                else:
+                    failures.append({
+                        "campaign_id": str(campaign_id),
+                        "campaign_name": payload_name,
+                        "reason": "；".join(check.get("errors") or ["赛狐未返回明确错误"]),
+                        "raw": resp,
+                    })
+                results.append({
+                    "campaign_id": str(campaign_id),
+                    "source_name": cfg.get("name") or "",
+                    "campaign_name": payload_name,
+                    "target_type": target_type,
+                    **check,
+                })
+
+    if created:
+        with _AD_COVERAGE_LOCK:
+            _AD_COVERAGE_CACHE.pop(req.shop_id, None)
+    return {
+        "ok": True,
+        "shop_id": req.shop_id,
+        "created": created,
+        "succeeded": created,
+        "failed": len(failures),
+        "total": len(results),
+        "results": results,
+        "failures": failures,
     }
 
 
