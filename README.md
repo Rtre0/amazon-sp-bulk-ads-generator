@@ -6,7 +6,7 @@
   <img alt="version" src="https://img.shields.io/badge/version-v2.22.0-2f81f7">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python\&logoColor=white">
   <img alt="vue" src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs\&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-774%20assertions-success">
+  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-776%20assertions-success">
 </p>
 
 > **当前版本 v2.22.0 · 2026-12-02**
@@ -163,7 +163,7 @@ python main.py
 3. 父体按广告条数分级：**0 条 / 1-3 条（优先放量）/ 4-7 条（谨慎）/ 8 条以上（不建议复制）**，默认只看 1-3 条。已有 8 条以上广告的父体单独归类，避免左脚踩右脚继续堆广告费
 4. 展开后每条广告都显示状态、类型、预算、竞价、广告商品数、关键词数、商品投放数，以及**曝光、点击、花费、广告订单、销售额、ACOS、ROAS**，按表现决定复制哪一条
 5. 勾选要放量的广告（支持父体全选 / 全部全选），点「复制选中广告」；新活动名自动加「_复制1」，已存在就顺延「_复制2」「_复制3」
-6. 创建成功后**前端立刻更新**：原广告标记「已复制」并取消勾选，新广告先插进对应父体卡片并标「刚刚创建」，同时告诉本次新增了几条；随后按赛狐最新状态自动刷新，避免重复点击
+6. 创建成功后**前端立刻更新**：原广告标记「已复制」并取消勾选，新广告先插进对应父体卡片并标「刚刚创建」，同时告诉本次新增了几条；不再自动重拉订单/广告/报表，可继续并发复制。需要核对赛狐真实状态时点「刷新赛狐状态」
 7. 失败的每一条都会列出活动名、可操作原因和赛狐原始返回，可一键复制全部原因
 
 > 商品图片、父 SKU、品名、子体数等从本地商品库读取，不重复抓取；赛狐只用来回答「什么时候出过单、有哪些广告、广告表现怎么样」。
