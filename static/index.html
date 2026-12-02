@@ -906,6 +906,28 @@
     <!-- ========================================================= -->
     <div v-show="activeTab === 'manual'" class="space-y-5">
 
+      <!-- 模块切换（v2.20）：搜索词拓词 / 按品类批量投放 -->
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="inline-flex rounded-xl border border-slate-300 overflow-hidden shadow-sm bg-white">
+          <button @click="mtMode = 'search'"
+                  :class="mtMode === 'search' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
+                  class="px-4 py-2 text-xs font-semibold transition-colors">
+            🔍 搜索词拓词
+          </button>
+          <button @click="mtMode = 'category'"
+                  :class="mtMode === 'category' ? 'bg-violet-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
+                  class="px-4 py-2 text-xs font-semibold border-l border-slate-300 transition-colors">
+            🏷️ 按品类批量投放
+          </button>
+        </div>
+        <span class="text-[11px] text-slate-500 leading-5">
+          <template v-if="mtMode === 'search'">按搜索词报表逐个拓词，每个词开一个活动</template>
+          <template v-else>把一个品类（如矮桌）的所有父体找出来，<strong class="text-violet-700">每个父体开一个活动、都投同一个词</strong></template>
+        </span>
+      </div>
+
+      <template v-if="mtMode === 'search'">
+
       <!-- 筛选条 -->
       <section class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <h2 class="text-sm font-bold text-slate-800 mb-3.5 border-b border-slate-100 pb-2.5 flex items-center justify-between flex-wrap gap-2">
@@ -1382,6 +1404,234 @@
           生成结构：Campaign（手动）→ Ad Group → Product Ad（每子体一行）→ Keyword / Product Targeting。
         </div>
       </section>
+
+      </template>
+
+      <!-- ========================================================= -->
+      <!-- ============ 按品类批量投放（v2.20）===================== -->
+      <!-- ========================================================= -->
+      <template v-else>
+
+        <!-- 品类规则 -->
+        <section class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-bold text-slate-800 mb-3.5 border-b border-slate-100 pb-2.5 flex items-center justify-between flex-wrap gap-2">
+            <span class="flex items-center gap-2">
+              品类规则
+              <span class="text-[10px] font-normal px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200"
+                    title="一个父体只要有一个子体命中，就整个父体入选；投放时铺该父体全部子体">
+                父体粒度
+              </span>
+            </span>
+            <span class="flex items-center gap-2 font-normal">
+              <span class="text-[11px] text-slate-500">品类库</span>
+              <select v-model="pcCatId" @change="onCategoryChange"
+                      class="border border-violet-300 bg-violet-50 text-violet-700 rounded-lg px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-violet-400">
+                <option :value="null">＋ 新建品类</option>
+                <option v-for="c in pcCats" :key="'pc' + c.id" :value="c.id">{{ c.name }}</option>
+              </select>
+            </span>
+          </h2>
+
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">品类名称</label>
+              <input v-model="pcName" placeholder="矮桌"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">
+                中文品名命中
+                <span class="font-normal text-slate-400">（中文品名）</span>
+              </label>
+              <input v-model="pcZh" placeholder="矮桌,茶几,折叠桌"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">
+                日文原标题命中
+                <span class="font-normal text-slate-400">（原始标题）</span>
+              </label>
+              <input v-model="pcJa" placeholder="ローテーブル,ちゃぶ台,座卓"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">
+                排除词
+                <span class="font-normal text-slate-400">（命中即剔除）</span>
+              </label>
+              <input v-model="pcEx" placeholder="カバー,チェア,作業台"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+          </div>
+
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <button @click="saveCategory" :disabled="pcSaving || !pcName.trim()"
+                    class="px-3.5 py-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg transition-colors">
+              {{ pcSaving ? '保存中…' : '💾 保存到品类库' }}
+            </button>
+            <button @click="removeCategory" :disabled="!pcCatId"
+                    class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-semibold rounded-lg transition-colors">
+              删除该品类
+            </button>
+            <span class="text-[11px] text-slate-400">
+              多个词用逗号分隔；中文词查中文品名，日文词查日文原标题，排除词两个字段都查（桌布/椅子/厨房台靠它挡掉）。
+            </span>
+          </div>
+        </section>
+
+        <!-- 投放参数 -->
+        <section class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-bold text-slate-800 mb-3.5 border-b border-slate-100 pb-2.5">投放参数</h2>
+          <div class="grid grid-cols-1 md:grid-cols-7 gap-3 items-end">
+            <div class="md:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">投放关键词</label>
+              <input v-model="pcKeyword" placeholder="ちゃぶ台"
+                     class="w-full border border-violet-300 bg-violet-50/40 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+            <div class="md:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">匹配类型</label>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 h-[30px]">
+                <label v-for="mt in MATCH_TYPE_OPTIONS" :key="'pcm' + mt.value"
+                       class="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer whitespace-nowrap"
+                       :title="mt.tip">
+                  <input type="checkbox" :checked="pcMatchTypes.includes(mt.value)"
+                         @change="togglePcMatchType(mt.value)"
+                         class="accent-violet-600 w-3.5 h-3.5" />
+                  {{ mt.label }}
+                </label>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">关键词竞价 (JPY)</label>
+              <input type="number" min="0" v-model.number="pcBid"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-right focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">广告组默认竞价</label>
+              <input type="number" min="0" v-model.number="pcDefaultBid"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-right focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">每日预算 (JPY)</label>
+              <input type="number" min="0" v-model.number="pcBudget"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-right focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+          </div>
+
+          <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-end gap-3">
+            <div class="min-w-[320px] flex-1">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">
+                活动名模板
+                <span class="font-normal text-slate-400">（{品类} {父SKU} {品名} {投放词} {匹配类型} {店铺} {日期} {时间}）</span>
+              </label>
+              <input v-model="pcNameTpl"
+                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">店铺范围</label>
+              <select id="pc-shop-select" v-model="pcShopId"
+                      class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-500">
+                <option value="">全部店铺</option>
+                <option v-for="s in sortedDbShops" :key="'pcs' + s.shop_id" :value="String(s.shop_id)">
+                  {{ displayNameOfDbShop(s) }}
+                </option>
+              </select>
+            </div>
+            <button @click="matchCategory" :disabled="pcLoading"
+                    class="px-4 py-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+              {{ pcLoading ? '匹配中…' : '🔍 匹配商品' }}
+            </button>
+          </div>
+          <p v-if="pcMsg" class="mt-2 text-[11px] text-slate-500 leading-5">{{ pcMsg }}</p>
+        </section>
+
+        <!-- 匹配结果 -->
+        <section v-if="pcRows.length" class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="text-xs text-slate-500">
+                匹配到 <strong class="text-slate-800">{{ pcRows.length }}</strong> 个父体 ·
+                已选 <strong class="text-violet-700">{{ pcSelected.length }}</strong> 个父体 /
+                <strong class="text-violet-700">{{ pcChildTotal }}</strong> 个商品 ·
+                涉及 <strong class="text-slate-700">{{ pcShopCount }}</strong> 个店铺
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input v-model="pcFilter" placeholder="筛选父SKU / 品名 / 店铺…"
+                       class="w-44 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                <button @click="togglePcAll" :disabled="!pcRows.length"
+                        class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs rounded-lg font-medium transition-colors">
+                  {{ pcAllSelected ? '取消全选' : '全选' }}
+                </button>
+                <button @click="exportCategoryBulk" :disabled="!pcSelected.length || pcExporting"
+                        class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+                  {{ pcExporting ? '生成中…' : '导出 Bulk' }}
+                </button>
+                <button @click="createCategoryViaApi" :disabled="!pcSelected.length || pcCreating"
+                        class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+                  {{ pcCreating ? '创建中…' : '⚡ 接口直推创建' }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="max-h-[560px] overflow-auto">
+            <table class="w-full text-xs">
+              <thead class="sticky top-0 bg-slate-50 z-10">
+                <tr class="text-left text-slate-500 border-b border-slate-200">
+                  <th class="p-2.5 w-10"></th>
+                  <th class="p-2.5 font-semibold">店铺</th>
+                  <th class="p-2.5 font-semibold">父 SKU</th>
+                  <th class="p-2.5 font-semibold">中文品名</th>
+                  <th class="p-2.5 font-semibold">日文原标题</th>
+                  <th class="p-2.5 font-semibold text-right">均价 (JPY)</th>
+                  <th class="p-2.5 font-semibold text-center">子体</th>
+                  <th class="p-2.5 font-semibold">命中规则</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-for="r in pcFilteredRows" :key="r.shop_id + '|' + r.parent_sku"
+                    class="hover:bg-violet-50/40 transition-colors">
+                  <td class="p-2.5 text-center">
+                    <input type="checkbox" v-model="r.selected" class="accent-violet-600 w-4 h-4" />
+                  </td>
+                  <td class="p-2.5 text-slate-500 whitespace-nowrap">{{ r.shop_name }}</td>
+                  <td class="p-2.5 font-mono text-slate-800">{{ r.parent_sku }}</td>
+                  <td class="p-2.5 text-slate-700">{{ r.product_name || '—' }}</td>
+                  <td class="p-2.5 text-slate-400 truncate max-w-[300px]" :title="r.raw_title">{{ r.raw_title }}</td>
+                  <td class="p-2.5 text-right tabular-nums">
+                    {{ Number(r.avg_price) > 0 ? '¥' + fmt(Number(r.avg_price)) : '—' }}
+                  </td>
+                  <td class="p-2.5 text-center tabular-nums font-semibold text-slate-700">{{ r.child_count }}</td>
+                  <td class="p-2.5 whitespace-nowrap">
+                    <span v-for="t in r.hit_zh" :key="'z' + t"
+                          class="inline-block mr-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px]">中·{{ t }}</span>
+                    <span v-for="t in r.hit_ja" :key="'j' + t"
+                          class="inline-block mr-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px]">日·{{ t }}</span>
+                    <span v-if="r.excluded_count" class="text-[10px] text-slate-400">
+                      （{{ r.excluded_count }} 个子体被排除词忽略）
+                    </span>
+                  </td>
+                </tr>
+                <tr v-if="!pcFilteredRows.length">
+                  <td colspan="8" class="p-8 text-center text-slate-400">没有符合筛选条件的行</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 leading-5">
+            <strong class="text-slate-700">每个父体一个活动</strong>：活动内只投一个词
+            <strong class="text-violet-700">{{ pcKeyword || '—' }}</strong>
+            （勾选几种匹配类型就生成几条 Keyword），广告组商品铺该父体的<strong>全部子体</strong>。
+            「接口直推创建」按店铺分组依次提交，活动多时要几分钟；Bulk 一次只能导一个店铺，跨店铺请先选定店铺范围。
+            匹配有误伤（比如把桌布当成桌子）直接取消勾选即可，不影响品类规则。
+          </div>
+        </section>
+
+        <section v-else class="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-400 text-xs leading-6">
+          还没有匹配结果 —— 选好品类规则后点上方「🔍 匹配商品」。<br />
+          匹配只看本地商品库，商品没同步过就什么都匹配不到。
+        </section>
+
+      </template>
     </div>
 
     <!-- ========================================================= -->
@@ -5073,6 +5323,331 @@
           }
         };
 
+        /* ============ 品类批量投放（v2.20） ============
+           和「搜索词拓词」完全独立的第二套状态：它不依赖搜索词报表，
+           输入是品类规则（中文品名 / 日文原标题 / 排除词），输出是父体清单，
+           每个父体开一个活动、都投同一个词（比如 ちゃぶ台）。 */
+        const mtMode = ref('search');        // search | category
+        const pcCats = ref([]);              // 品类库
+        const pcCatId = ref(null);           // 当前品类 id（null = 新建）
+        const pcName = ref('');
+        const pcZh = ref('');
+        const pcJa = ref('');
+        const pcEx = ref('');
+        const pcKeyword = ref('ちゃぶ台');
+        const pcShopId = ref('');            // '' = 全部店铺
+        const pcMatchTypes = ref(['exact']);
+        const pcBid = ref(15);
+        const pcDefaultBid = ref(25);
+        const pcBudget = ref(100);
+        const DEFAULT_PC_NAME_TPL = '{品类}_{父SKU}_{投放词}_{日期}';
+        const pcNameTpl = ref(DEFAULT_PC_NAME_TPL);
+        const pcRows = ref([]);              // 匹配结果（父体粒度）
+        const pcLoading = ref(false);
+        const pcSaving = ref(false);
+        const pcCreating = ref(false);
+        const pcExporting = ref(false);
+        const pcMsg = ref('');
+        const pcFilter = ref('');
+
+        const pcMatchSummary = computed(() =>
+          (pcMatchTypes.value.length ? pcMatchTypes.value : ['exact'])
+            .map(v => MATCH_TYPE_SHORT[v]).join('+') || '精准');
+
+        const pcSelected = computed(() => pcRows.value.filter(r => r.selected));
+        const pcAllSelected = computed(() =>
+          pcRows.value.length > 0 && pcRows.value.every(r => r.selected));
+        const pcChildTotal = computed(() =>
+          pcSelected.value.reduce((s, r) => s + (Number(r.child_count) || 0), 0));
+        const pcShopCount = computed(() =>
+          new Set(pcSelected.value.map(r => String(r.shop_id || ''))).size);
+        const pcFilteredRows = computed(() => {
+          const q = pcFilter.value.trim().toLowerCase();
+          if (!q) return pcRows.value;
+          return pcRows.value.filter(r =>
+            String(r.parent_sku || '').toLowerCase().includes(q) ||
+            String(r.product_name || '').toLowerCase().includes(q) ||
+            String(r.raw_title || '').toLowerCase().includes(q) ||
+            String(r.shop_name || '').toLowerCase().includes(q));
+        });
+
+        const applyCategoryFields = (c) => {
+          pcName.value = c ? c.name : '';
+          pcZh.value = c ? (c.zh_keywords || '') : '';
+          pcJa.value = c ? (c.ja_keywords || '') : '';
+          pcEx.value = c ? (c.exclude_keywords || '') : '';
+          pcKeyword.value = (c && c.default_keyword) || 'ちゃぶ台';
+        };
+
+        const loadCategories = async () => {
+          try {
+            const res = await fetch('/api/product-categories');
+            const d = await res.json().catch(() => ({}));
+            pcCats.value = d.categories || [];
+          } catch (e) {
+            pcCats.value = [];
+          }
+          if (pcCats.value.length && pcCatId.value == null) {
+            pcCatId.value = pcCats.value[0].id;
+            applyCategoryFields(pcCats.value[0]);
+          }
+        };
+
+        const onCategoryChange = () => {
+          const c = pcCats.value.find(x => x.id === pcCatId.value);
+          applyCategoryFields(c || null);
+          pcRows.value = [];
+          pcMsg.value = '';
+        };
+
+        const saveCategory = async () => {
+          const name = pcName.value.trim();
+          if (!name) { showToast('请先填品类名称'); return; }
+          pcSaving.value = true;
+          try {
+            const res = await fetch('/api/product-categories', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: pcCatId.value || null,
+                name,
+                zh_keywords: pcZh.value,
+                ja_keywords: pcJa.value,
+                exclude_keywords: pcEx.value,
+                default_keyword: pcKeyword.value
+              })
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) { showToast(d.detail || '保存失败'); return; }
+            pcCats.value = d.categories || [];
+            if (d.category && d.category.id) pcCatId.value = d.category.id;
+            showToast(`已保存品类「${name}」`);
+          } catch (e) {
+            showToast('保存失败：' + (e.message || '网络异常'));
+          } finally {
+            pcSaving.value = false;
+          }
+        };
+
+        const removeCategory = async () => {
+          if (!pcCatId.value) return;
+          if (!window.confirm(`确定删除品类「${pcName.value}」？\n只删本地规则，不影响已经建好的广告活动。`)) return;
+          try {
+            const res = await fetch('/api/product-categories/' + pcCatId.value, { method: 'DELETE' });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) { showToast(d.detail || '删除失败'); return; }
+            pcCats.value = d.categories || [];
+            pcCatId.value = pcCats.value.length ? pcCats.value[0].id : null;
+            applyCategoryFields(pcCats.value[0] || null);
+            pcRows.value = [];
+            showToast('已删除该品类');
+          } catch (e) {
+            showToast('删除失败：' + (e.message || '网络异常'));
+          }
+        };
+
+        const togglePcMatchType = (v) => {
+          const cur = pcMatchTypes.value.slice();
+          const i = cur.indexOf(v);
+          if (i >= 0) {
+            if (cur.length === 1) { showToast('至少保留一种匹配类型'); return; }
+            cur.splice(i, 1);
+          } else {
+            cur.push(v);
+          }
+          pcMatchTypes.value = MATCH_TYPE_OPTIONS
+            .filter(o => cur.includes(o.value)).map(o => o.value);
+        };
+
+        const matchCategory = async () => {
+          if (!pcZh.value.trim() && !pcJa.value.trim()) {
+            showToast('中文品名和日文原标题至少要填一个命中词');
+            return;
+          }
+          pcLoading.value = true;
+          pcMsg.value = '';
+          try {
+            const res = await fetch('/api/product-categories/match', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_ids: pcShopId.value ? [String(pcShopId.value)] : null,
+                zh_keywords: pcZh.value,
+                ja_keywords: pcJa.value,
+                exclude_keywords: pcEx.value
+              })
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) { showToast(d.detail || '匹配失败'); return; }
+            // 默认全选：正常品类里误伤是少数，逐个勾比逐个取消累
+            pcRows.value = (d.rows || []).map(r => ({ ...r, selected: true }));
+            // 统计口径已经显示在结果表头上，这里只在「没匹配到」时给提示，
+            // 否则两行一模一样的数字并排，看着像 bug
+            if (!pcRows.value.length) {
+              pcMsg.value = '没有匹配到任何父体 —— 检查词是不是写错，或该店铺商品库还没同步';
+            }
+          } catch (e) {
+            showToast('匹配失败：' + (e.message || '网络异常'));
+          } finally {
+            pcLoading.value = false;
+          }
+        };
+
+        const togglePcAll = () => {
+          const target = !pcAllSelected.value;
+          pcRows.value.forEach(r => { r.selected = target; });
+        };
+
+        const pcCampaignName = (r) => {
+          const tpl = (pcNameTpl.value || '').trim() || DEFAULT_PC_NAME_TPL;
+          let name = tpl
+            .replace(/\{品类\}/g, pcName.value.trim() || '品类')
+            .replace(/\{父SKU\}/g, r.parent_sku || '')
+            .replace(/\{品名\}/g, r.product_name || '')
+            .replace(/\{投放词\}/g, pcKeyword.value.trim() || '')
+            .replace(/\{匹配类型\}/g, pcMatchSummary.value)
+            .replace(/\{店铺\}/g, r.shop_name || '')
+            .replace(/\{日期\}/g, localDateStamp())
+            .replace(/\{时间\}/g, localTimeStamp());
+          name = name.replace(/_{2,}/g, '_').replace(/[\s_\-]+$/g, '').trim();
+          return name || `${pcName.value.trim()}_${r.parent_sku}_${localDateStamp()}`;
+        };
+
+        /* 每个父体一个活动：广告组商品铺该父体全部子体，活动内只投一个词。
+           shop_id 带在 campaign 上 —— 一次可能跨多个店铺，后端按活动自带的
+           shop_id 建到对应店铺（缺省才用请求级 shop_id）。 */
+        const buildCategoryCampaigns = () => {
+          const rows = pcSelected.value;
+          const kw = pcKeyword.value.trim();
+          if (!kw) { showToast('请先填投放关键词'); return []; }
+          const types = pcMatchTypes.value.length ? pcMatchTypes.value : ['exact'];
+          const bid = Number(pcBid.value) || 15;
+          const out = [];
+          rows.forEach(r => {
+            const products = (r.children || [])
+              .map(c => ({
+                msku: String(c.msku || '').trim(),
+                asin: String(c.asin || '').trim().toUpperCase()
+              }))
+              .filter(p => p.msku);
+            // 没有 MSKU 就建不出 Product Ad，赛狐会留一个「不完整」活动
+            if (!products.length) return;
+            const cname = pcCampaignName(r);
+            out.push({
+              shop_id: String(r.shop_id || ''),
+              parent_sku: r.parent_sku,
+              product_name: r.product_name || r.parent_sku,
+              children: products,
+              products,
+              campaign_name: cname,
+              group_name: cname,
+              keywords: types.map(mt => ({ keyword_text: kw, match_type: mt, bid })),
+              asins: [],
+              daily_budget: Number(pcBudget.value) || 100,
+              default_bid: Number(pcDefaultBid.value) || 25,
+              asin_bid: Number(pcDefaultBid.value) || 25
+            });
+          });
+          if (out.length < rows.length) {
+            showToast(`有 ${rows.length - out.length} 个父体没有可用子体（MSKU 为空），已跳过`);
+          }
+          return out;
+        };
+
+        const exportCategoryBulk = async () => {
+          const campaigns = buildCategoryCampaigns();
+          if (!campaigns.length) return;
+          const shops = Array.from(new Set(campaigns.map(c => c.shop_id)));
+          if (shops.length > 1) {
+            showToast(`Bulk 一次只能导一个店铺（当前选中 ${shops.length} 个店铺）。`
+              + '请先在「店铺范围」里选定一个再导');
+            return;
+          }
+          pcExporting.value = true;
+          try {
+            const res = await fetch('/api/manual-ads/export-bulk', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ campaigns, settings: settings.value })
+            });
+            if (!res.ok) {
+              const j = await res.json().catch(() => ({}));
+              throw new Error(j.detail || '生成失败');
+            }
+            const blob = await res.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${pcName.value.trim() || 'category'}_SP_Bulk_${localDateStamp()}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+            const kwCount = campaigns.reduce((s, c) => s + (c.keywords || []).length, 0);
+            const prodCount = campaigns.reduce((s, c) => s + (c.products || []).length, 0);
+            showToast(`已导出 ${campaigns.length} 个活动 / ${kwCount} 条关键词 / ${prodCount} 个广告商品`);
+          } catch (e) {
+            showToast('导出失败：' + (e.message || '网络异常'));
+          } finally {
+            pcExporting.value = false;
+          }
+        };
+
+        const createCategoryViaApi = async () => {
+          const campaigns = buildCategoryCampaigns();
+          if (!campaigns.length) return;
+          const prodCount = campaigns.reduce((s, c) => s + c.products.length, 0);
+          if (!window.confirm(
+            `即将在赛狐里创建 ${campaigns.length} 个广告活动（每个父体一个），` +
+            `共 ${prodCount} 个广告商品。\n` +
+            '逐个提交，活动多时要几分钟，中途请不要关闭页面。\n\n确定继续？')) return;
+
+          // 按店铺分组：一个店铺一次请求，避免一次请求里混店铺
+          const groups = new Map();
+          campaigns.forEach(c => {
+            const k = c.shop_id || '';
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k).push(c);
+          });
+
+          pcCreating.value = true;
+          let okCount = 0, failCount = 0;
+          const errs = [];
+          try {
+            for (const [sid, list] of groups) {
+              let res;
+              try {
+                res = await fetch('/api/manual-ads/create-via-api', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ shop_id: sid, campaigns: list, settings: settings.value })
+                });
+              } catch (e) {
+                failCount += list.length;
+                errs.push(`店铺 ${sid}：${e.message || '网络异常'}`);
+                continue;
+              }
+              const d = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                failCount += list.length;
+                errs.push(`店铺 ${sid}：${d.detail || '请求失败'}`);
+                continue;
+              }
+              (d.results || []).forEach(r => {
+                if (r.success) { okCount++; return; }
+                failCount++;
+                const e0 = (r.errors || [])[0];
+                if (e0) errs.push(`${r.campaign_name}：${e0}`);
+              });
+            }
+            showToast(`创建完成：成功 ${okCount} 个，失败 ${failCount} 个`);
+            pcMsg.value = `上次创建：成功 ${okCount} 个 / 失败 ${failCount} 个`
+              + (errs.length ? `。失败原因（前 5 条）：${errs.slice(0, 5).join('；')}` : '');
+          } finally {
+            pcCreating.value = false;
+          }
+        };
+
         /* ============ 定时任务 ============ */
         const schedStatus = ref({ running: false, timezone: 'Asia/Tokyo', jobs: [], valid_days: [] });
         const schedBusy = ref(false);
@@ -5824,6 +6399,7 @@
         loadAccounts();      // 多账号池
         checkCookie();
         loadDbShops();
+        loadCategories();    // 品类库（按品类批量投放）
         loadSchedStatus(true);
         checkShopAccess();   // 异步检测当前 Cookie 账号，不阻塞页面
 
@@ -5926,6 +6502,14 @@
           shopAccess, checkingAccess, cookieMismatch, checkShopAccess,
           toggleSelectAllTerms, loadSearchTerms, exportManualBulk, createManualViaApi,
           queryAndSync, mtSyncMsg,
+          /* 品类批量投放 v2.20 */
+          mtMode, pcCats, pcCatId, pcName, pcZh, pcJa, pcEx, pcKeyword, pcShopId,
+          pcMatchTypes, pcBid, pcDefaultBid, pcBudget, pcNameTpl,
+          pcRows, pcLoading, pcSaving, pcCreating, pcExporting, pcMsg, pcFilter,
+          pcSelected, pcAllSelected, pcChildTotal, pcShopCount, pcFilteredRows,
+          pcMatchSummary, loadCategories, onCategoryChange, saveCategory, removeCategory,
+          togglePcMatchType, matchCategory, togglePcAll, pcCampaignName,
+          buildCategoryCampaigns, exportCategoryBulk, createCategoryViaApi,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
