@@ -26,6 +26,7 @@ from core.product_category import (  # noqa: E402
     build_category_summary,
     match_parents,
     parse_terms,
+    parse_title_terms,
 )
 
 OK = FAIL = 0
@@ -165,6 +166,27 @@ check("英文词大小写不敏感",
       len(match_parents(rows, {}, ja_keywords="low table")) == 1)
 check("词前后空格被清掉",
       len(match_parents(rows, {}, ja_keywords="  low table  ")) == 1)
+
+print("\n[11] 标题检索词（空格也当分隔符，只查日文原标题）")
+check("空格分隔「ちゃぶ台 座卓」",
+      parse_title_terms("ちゃぶ台 座卓") == ["ちゃぶ台", "座卓"],
+      str(parse_title_terms("ちゃぶ台 座卓")))
+check("逗号 / 换行也能切",
+      parse_title_terms("ローテーブル,ちゃぶ台\n座卓") == ["ローテーブル", "ちゃぶ台", "座卓"],
+      str(parse_title_terms("ローテーブル,ちゃぶ台\n座卓")))
+check("重复词去重", parse_title_terms("ちゃぶ台 ちゃぶ台,座卓") == ["ちゃぶ台", "座卓"])
+title_rows = [
+    row(parent="p1", msku="m1", title="FryWare ちゃぶ台 大きめ", zh="矮桌"),
+    row(parent="p2", msku="m2", title="木製 座卓 ローテーブル", zh="桌子"),
+    row(parent="p3", msku="m3", title="ダイニングテーブル", zh="矮桌"),
+]
+tres = match_parents(title_rows, {}, ja_keywords=parse_title_terms("ちゃぶ台 座卓"))
+check("两个标题词各命中一个父体", [r["parent_sku"] for r in tres] == ["p1", "p2"],
+      str([r["parent_sku"] for r in tres]))
+check("中文名叫矮桌但标题没词的不入选", all(r["parent_sku"] != "p3" for r in tres))
+check("命中词分别记录在 hit_ja",
+      [r["hit_ja"] for r in tres] == [["ちゃぶ台"], ["座卓"]],
+      str([r["hit_ja"] for r in tres]))
 
 print(f"\n结果：PASS {OK}  FAIL {FAIL}")
 sys.exit(1 if FAIL else 0)

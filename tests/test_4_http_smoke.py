@@ -313,6 +313,23 @@ try:
           all(k in (d12.get("summary") or {}) for k in ("parents", "children", "shops")),
           str(d12.get("summary")))
 
+    # v2.21：前端「选店铺 → 按日文标题词检索」走 title_keywords
+    with post_json(f"{API}/api/product-categories/match", {
+        "shop_ids": ["560923"],
+        "title_keywords": "ちゃぶ台 座卓",
+    }) as r:
+        d12b = json.loads(r.read().decode("utf-8"))
+    check("标题检索接口可达", r.status == 200, str(r.status))
+    check("空格分隔的标题词被解析",
+          (d12b.get("terms") or {}).get("title") == ["ちゃぶ台", "座卓"],
+          str((d12b.get("terms") or {}).get("title")))
+    b_rows = d12b.get("rows") or []
+    check("标题检索返回父体", len(b_rows) > 0, f"{len(b_rows)} 个父体")
+    b0 = b_rows[0] if b_rows else {}
+    check("只查标题：不记录中文命中词", not b0.get("hit_zh"), str(b0.get("hit_zh")))
+    check("命中标题词可追溯", bool(b0.get("hit_ja")), str(b0.get("hit_ja")))
+    check("仅返回指定店铺", all(str(x.get("shop_id")) == "560923" for x in b_rows))
+
     if new_id:
         req = urllib.request.Request(f"{API}/api/product-categories/{new_id}", method="DELETE")
         with urllib.request.urlopen(req, timeout=30) as r:
