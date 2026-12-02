@@ -28,6 +28,10 @@ from typing import Any, Dict, Iterable, List, Optional
 # 不按空格切 —— 日文词「ローテーブル」这类本身可能带空格（「折りたたみ テーブル」），
 # 切了反而匹配不到。
 _TERM_SPLIT = re.compile(r"[,，、;；|\r\n\t]+")
+# 标题检索框：用户习惯写「ちゃぶ台 座卓」这样的空格分隔，所以额外把空格也当分隔符。
+# 这跟品类规则的「日文原标题命中」不同 —— 那边要保住「折りたたみ テーブル」这类带空格的
+# 完整短语，所以只有标题检索这一路用 _TITLE_SPLIT。
+_TITLE_SPLIT = re.compile(r"[,，、;；|\s]+")
 
 
 def parse_terms(raw: Any) -> List[str]:
@@ -48,6 +52,28 @@ def parse_terms(raw: Any) -> List[str]:
         if key in seen:
             continue
         seen.add(key)
+        out.append(term)
+    return out
+
+
+def parse_title_terms(raw: Any) -> List[str]:
+    """标题检索框专用：逗号 / 顿号 / 空格 / 换行都当分隔符，词之间取「或」。
+
+    例：``ちゃぶ台 座卓`` → ``["ちゃぶ台", "座卓"]``。
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        items: Iterable[Any] = raw
+    else:
+        items = _TITLE_SPLIT.split(str(raw))
+    out: List[str] = []
+    seen = set()
+    for item in items:
+        term = str(item or "").strip()
+        if not term or term.lower() in seen:
+            continue
+        seen.add(term.lower())
         out.append(term)
     return out
 

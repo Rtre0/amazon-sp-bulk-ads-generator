@@ -69,7 +69,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.20.0"
+__version__ = "2.21.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -1841,6 +1841,8 @@ class CategoryMatchRequest(BaseModel):
     zh_keywords: str = ""
     ja_keywords: str = ""
     exclude_keywords: str = ""
+    # v2.21：前端「按标题检索」专用。空格也分词（ちゃぶ台 座卓），只查日文原标题。
+    title_keywords: str = ""
     limit: int = 2000
 
 
@@ -1884,8 +1886,12 @@ def match_product_category(req: CategoryMatchRequest):
     一个父体只要有一个子体命中（且没被排除词挡掉）就整父体入选，
     投放时铺该父体全部子体 —— 与手动广告其他模式的「父体铺子体」一致。
     """
-    zh = pcat.parse_terms(req.zh_keywords)
-    ja = pcat.parse_terms(req.ja_keywords)
+    if req.title_keywords.strip():
+        # 新的「选店铺 → 按日文标题词检索」流程：只查 raw_title，空格也算分隔符。
+        zh, ja = [], pcat.parse_title_terms(req.title_keywords)
+    else:
+        zh = pcat.parse_terms(req.zh_keywords)
+        ja = pcat.parse_terms(req.ja_keywords)
     ex = pcat.parse_terms(req.exclude_keywords)
     if not zh and not ja:
         raise HTTPException(
@@ -1913,7 +1919,8 @@ def match_product_category(req: CategoryMatchRequest):
         "ok": True,
         "rows": parents,
         "summary": pcat.build_category_summary(parents),
-        "terms": {"zh": zh, "ja": ja, "exclude": ex},
+        "terms": {"zh": zh, "ja": ja, "exclude": ex,
+                  "title": ja if req.title_keywords.strip() else []},
     }
 
 
