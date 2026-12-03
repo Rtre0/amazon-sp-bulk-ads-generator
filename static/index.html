@@ -1722,7 +1722,7 @@
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           <div class="md:col-span-3">
             <label class="block text-xs font-semibold text-slate-600 mb-1">① 选择店铺 <span class="text-rose-500">*</span></label>
-            <select v-model="acShopId" @change="acRows = []"
+            <select v-model="acShopId" @change="acRows = []; acSync = {}; acWarnings = []"
                     class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option v-for="s in sortedDbShops" :key="'acs' + s.shop_id" :value="String(s.shop_id)">
                 {{ displayNameOfDbShop(s) }}（{{ s.shop_id }}）
@@ -1751,7 +1751,7 @@
           <div class="md:col-span-3">
             <button @click="acNewSearch" :disabled="acLoading || !acShopId"
                     class="w-full px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-              {{ acLoading ? '拉取中…' : '🔍 拉取出单商品' }}
+              {{ acLoading ? '读取中…' : '🔍 拉取出单商品' }}
             </button>
           </div>
         </div>
@@ -1760,9 +1760,28 @@
           请到「同步与 Cookie 设置」切到对应账号，或点「🔄 检测账号」重新核对。
         </div>
         <p v-if="acMsg" class="mt-2 text-[11px] leading-5" :class="acMsg.startsWith('拉取失败') ? 'text-rose-600' : 'text-slate-500'">{{ acMsg }}</p>
+        <div v-if="acSync.synced_at" class="mt-2 flex flex-wrap items-center gap-2 text-[11px] leading-5">
+          <span class="px-2 py-0.5 rounded-md border font-semibold"
+                :class="acSync.fresh
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'">
+            {{ acSync.source === 'remote' ? '刚刚同步赛狐'
+               : acSync.source === 'local_update' ? '复制后已更新本地'
+               : acSync.fresh ? '本地快照' : '本地快照（已过期）' }}
+          </span>
+          <span class="text-slate-500">上次同步 {{ acSync.synced_at }}</span>
+          <span v-if="acSync.fresh" class="text-slate-400">
+            · {{ Math.round((acSync.ttl_seconds || 21600) / 3600) }} 小时内直接读本地
+          </span>
+          <span v-else class="text-amber-600">· 点「同步赛狐状态」更新</span>
+          <span v-if="acSync.pending_verify" class="text-emerald-700">
+            · {{ acSync.pending_verify }} 条刚创建，待同步核对
+          </span>
+        </div>
         <p class="mt-2 text-[11px] text-slate-400 leading-5">
-          出单商品按父 SKU 聚合；每个父体下面列出赛狐当前读到的全部广告活动。复制时会重新读取原活动配置，
-          新活动名自动加「_复制1」，重名则顺延「_复制2」「_复制3」。广告配置额外回溯 90 天读取，避免所选区间太短漏掉活动。
+          出单商品按父 SKU 聚合；每个父体下面列出赛狐当前读到的全部广告活动。默认读本地快照，不反复调用赛狐；
+          需要最新数据时点「同步赛狐状态」。复制时会重新核对原活动配置，新活动名自动加「_复制1」，
+          重名则顺延「_复制2」「_复制3」。广告配置额外回溯 90 天读取，避免所选区间太短漏掉活动。
         </p>
       </section>
 
@@ -1800,7 +1819,7 @@
                    class="w-48 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <button @click="acRefreshStatus" :disabled="acLoading"
                     class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-600 text-xs rounded-lg font-medium"
-                    title="手动按赛狐最新状态刷新；复制成功后不需要等它，前端已经即时更新">刷新赛狐状态</button>
+                    title="强制调用赛狐，更新本地快照；平时打开页面直接读本地，不会反复拉取">同步赛狐状态</button>
             <button @click="toggleAcAll" :disabled="!acRows.length"
                     class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs rounded-lg font-medium">
               {{ acAllSelected ? '取消全选' : '全选广告' }}
@@ -1819,7 +1838,7 @@
               {{ x.parent_sku }} → {{ x.name }}<span v-if="i < acRecentCreations.length - 1">；</span>
             </span>
           </div>
-          <div class="text-emerald-700/80">原广告已标记「已复制」并取消勾选，列表正在按赛狐最新状态刷新；刷新完成后可再次核对。</div>
+          <div class="text-emerald-700/80">原广告已标记「已复制」并取消勾选，新活动已写入本地快照；需要核对赛狐时点「同步赛狐状态」。</div>
         </div>
 
         <div v-if="acFailures.length" class="mx-4 mt-3 rounded-lg border border-rose-200 bg-rose-50/70 overflow-hidden">
@@ -6140,6 +6159,7 @@
         const acRows = ref([]);
         const acSummary = ref({});
         const acRange = ref({});
+        const acSync = ref({});              // 本地快照：上次同步时间 / 是否过期 / 待核对条数
         const acWarnings = ref([]);
         const acFilter = ref('');
         // 默认先看「1-3 条广告」的父体：这些最值得再复制一条放量
@@ -6221,7 +6241,7 @@
           await loadAdCopy();
         };
         const acRefreshStatus = async () => {
-          // 手动核对赛狐真实状态：跳过 5 分钟缓存；保留本次复制提示，失败由 loadAdCopy 弹 toast。
+          // 手动同步赛狐：跳过本地快照；保留本次复制提示，失败由 loadAdCopy 弹 toast。
           await loadAdCopy(false, true);
         };
         const toggleAcParent = (r) => {
@@ -6281,7 +6301,7 @@
             hit.campaign.selected = false;
             hit.parent.campaigns.push({
               ...hit.campaign,
-              campaign_id: `new_${stamp}_${i}`,
+              campaign_id: res.new_campaign_id || `new_${stamp}_${i}`,
               name: res.campaign_name || `${hit.campaign.name}_复制`,
               state: 'just_created',
               state_label: '刚刚创建',
@@ -6308,7 +6328,9 @@
             return;
           }
           acLoading.value = true;
-          acMsg.value = '';
+          acMsg.value = refresh
+            ? '正在同步赛狐最新数据（约 20-50 秒，请稍候）…'
+            : '正在读取本地快照；本地没有时会自动同步赛狐（约 20-50 秒）…';
           if (clearFailures) acFailures.value = [];
           try {
             const res = await fetch('/api/ad-copy/preview', {
@@ -6325,8 +6347,14 @@
             }));
             acSummary.value = d.summary || {};
             acRange.value = d.range || {};
+            acSync.value = d.sync || {};
             acWarnings.value = d.warnings || [];
-            acMsg.value = `已拉取 ${acRows.value.length} 个出单父体 / ${acSummary.value.campaigns || 0} 个广告活动`;
+            const syncLabel = acSync.value.source === 'remote'
+              ? '已同步赛狐'
+              : acSync.value.source === 'local_update'
+                ? '复制后本地已更新'
+                : acSync.value.fresh === false ? '读取本地快照（已过期）' : '读取本地快照';
+            acMsg.value = `${syncLabel}：${acRows.value.length} 个出单父体 / ${acSummary.value.campaigns || 0} 个广告活动`;
           } catch (e) {
             acMsg.value = `拉取失败：${e.message || '网络异常'}`;
             showToast(acMsg.value);
@@ -6351,6 +6379,7 @@
             `即将复制 ${ids.length} 条广告活动。\n` +
             '新活动名自动加「_复制1」，重名则顺延；关键词与商品投放混投会拆成两条。\n\n确定继续？')) return;
           acCopying.value = true;
+          acMsg.value = '复制前正在同步赛狐最新配置（约 20-50 秒），请稍候…';
           try {
             const res = await fetch('/api/ad-copy/copy', {
               method: 'POST',
@@ -6377,8 +6406,11 @@
             // 先即时更新前端：原活动标记「已复制」并取消勾选，新活动先插进对应父体，
             // 用户立刻看到「创建完毕 / 新增几条」，不用等赛狐刷新完成才敢继续点。
             const created = acApplyCopyResults(d.results || []);
+            if (d.sync) acSync.value = d.sync;
             if (created.length) {
-              acMsg.value = `本次已创建 ${created.length} 条广告，前端已即时标记，正在按赛狐最新状态刷新…`;
+              acMsg.value = d.local_save_error
+                ? `本次已创建 ${created.length} 条广告，但本地快照写入失败：${d.local_save_error}`
+                : `本次已创建 ${created.length} 条广告，已即时标记并写入本地快照；需要核对赛狐时点「同步赛狐状态」`;
               showToast(acMsg.value);
               await nextTick();
             }
@@ -6387,7 +6419,7 @@
               showToast(acMsg.value);
             }
             // 复制完成后直接以本地更新为准，不再自动重拉订单/广告/报表。
-            // 需要跟赛狐核对时，用户可点顶部「刷新赛狐状态」手动触发。
+            // 需要跟赛狐核对时，用户可点顶部「同步赛狐状态」手动触发。
           } catch (e) {
             acFailures.value = [{ campaign_name: '（请求未提交）', reason: acFriendlyReason(e.message), raw: '' }];
             showToast('复制失败：' + (e.message || '网络异常'));
@@ -7269,7 +7301,7 @@
           togglePcMatchType, matchCategory, togglePcAll, pcCampaignName,
           buildCategoryCampaigns, exportCategoryBulk, createCategoryViaApi,
           /* 出单复制广告 v2.22 */
-          acShopId, acStart, acEnd, acRows, acSummary, acRange, acWarnings,
+          acShopId, acStart, acEnd, acRows, acSummary, acRange, acSync, acWarnings,
           acFilter, acTier, acSortMode, acMsg, acLoading, acCopying, acFailures, acLastResult,
           acExpanded, acRecentCreations, toggleAcExpand, acNewSearch, acRefreshStatus, acApplyCopyResults,
           acCookieMismatch, acFilteredRows, acSelectedCampaigns, acAllSelected,
