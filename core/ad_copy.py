@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import copy
 import datetime
 import re
 from typing import Any, Dict, Iterable, List, Optional, Set
@@ -472,3 +473,103 @@ def copy_payloads(
         )
         payloads.append(_apply_site(payload, cfg))
     return payloads
+
+
+def apply_copy_to_preview(
+    preview: Dict[str, Any],
+    results: Iterable[Dict[str, Any]],
+    now: Optional[datetime.datetime] = None,
+) -> Dict[str, Any]:
+    """把一次复制结果写回预览快照（纯函数，方便测试）。
+
+    * 原活动标 ``copied=True`` 并取消勾选，防止重复复制；
+    * 新活动插入对应父体，标 ``just_created / pending_verify``；
+    * 重算父体广告条数与分级，保证下次读本地时不是旧数量；
+    * 在 ``sync`` 里记录「本地更新了几条、还有几条待赛狐确认」。
+
+    ``results`` 里的 ``campaign_id`` 必须是**原活动 ID**；新建出来的活动 ID
+    放在 ``new_campaign_id``（``create_ad_copy`` 已按这个口径返回）。
+    """
+    out = copy.deepcopy(preview or {})
+    rows = out.get("rows") or []
+    by_id: Dict[str, tuple] = {}
+    for row in rows:
+        for cfg in row.get("campaigns") or []:
+            cid = _text(cfg.get("campaign_id"))
+            if cid:
+                by_id[cid] = (row, cfg)
+
+    stamp = (now or datetime.datetime.now()).strftime("%Y%m%d%H%M%S")
+    created = 0
+    for idx, res in enumerate(results or []):
+        if not res.get("success"):
+            continue
+        source_id = _text(res.get("source_campaign_id") or res.get("campaign_id"))
+        hit = by_id.get(source_id)
+        if not hit:
+            continue
+        parent, source = hit
+        source["copied"] = True
+        source["selected"] = False
+
+        new_cfg = copy.deepcopy(source)
+        new_id = _text(res.get("new_campaign_id"))
+        if not new_id:
+            new_id = f"pending_{stamp}_{idx + 1}"
+        new_cfg.update({
+            "campaign_id": new_id,
+            "name": _text(res.get("campaign_name")) or _text(source.get("name")),
+            "state": "enabled",
+            "state_label": "刚刚创建",
+            "serving_status": "",
+            "serving_name": "",
+            "selected": False,
+            "copied": False,
+            "just_created": True,
+            "pending_verify": True,
+            "source_campaign_id": source_id,
+            "config_note": "刚刚复制创建，等待同步确认",
+            "performance": _blank_performance(),
+        })
+        target_type = _text(res.get("target_type"))
+        if target_type == "auto":
+            new_cfg["keyword_count"] = 0
+            new_cfg["targeting_count"] = 0
+            new_cfg["auto_bid_count"] = len(source.get("auto_bids") or [])
+        elif target_type == "asin":
+            new_cfg["keyword_count"] = 0
+            new_cfg["targeting_count"] = len(source.get("targetings") or [])
+            new_cfg["auto_bid_count"] = 0
+        elif target_type == "keyword":
+            new_cfg["keyword_count"] = len(source.get("keywords") or [])
+            new_cfg["targeting_count"] = 0
+            new_cfg["auto_bid_count"] = 0
+        parent.setdefault("campaigns", []).append(new_cfg)
+        created += 1
+
+    if not created:
+        return out
+
+    tier_order = {"none": 0, "low": 1, "mid": 2, "high": 3}
+    for row in rows:
+        items = row.get("campaigns") or []
+        row["campaign_count"] = len(items)
+        row["enabled_count"] = sum(1 for c in items if c.get("state") == "enabled")
+        row["paused_count"] = sum(1 for c in items if c.get("state") == "paused")
+        row.update(ad_count_tier(len(items)))
+    rows.sort(key=lambda r: (
+        tier_order.get(r.get("tier"), 9), -int(r.get("orders") or 0),
+        -int(r.get("qty") or 0), _text(r.get("parent_sku")),
+    ))
+
+    summary = out.setdefault("summary", {})
+    summary["campaigns"] = sum(len(r.get("campaigns") or []) for r in rows)
+    summary["tiers"] = {
+        tier: sum(1 for r in rows if r.get("tier") == tier)
+        for tier in ("none", "low", "mid", "high")
+    }
+    sync = out.setdefault("sync", {})
+    sync["pending_verify"] = int(sync.get("pending_verify") or 0) + created
+    sync["local_update_count"] = int(sync.get("local_update_count") or 0) + created
+    sync["local_update_at"] = (now or datetime.datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+    return out

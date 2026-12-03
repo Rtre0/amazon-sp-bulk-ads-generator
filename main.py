@@ -53,6 +53,7 @@ from core.parser import parse_sellfox_excel_multi_shop
 from core.translator import noun_matcher
 from core import ad_coverage
 from core import ad_copy as adc
+from core import ad_copy_store as adcs
 from core import database as db
 from core import paths
 from core import product_category as pcat
@@ -70,7 +71,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.22.0"
+__version__ = "2.23.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -229,19 +230,12 @@ class AdCopyPreviewRequest(BaseModel):
     shop_id: str
     start_date: str = ""
     end_date: str = ""
-    refresh: bool = False   # True = 跳过缓存，去赛狐核对最新状态
+    refresh: bool = False   # True = 跳过本地快照，去赛狐同步最新状态
 
 
-# 广告列表本身一天变化不大，但拉一次要 10 秒左右；同一店铺 / 区间的预览
-# 缓存 5 分钟，避免用户反复点「拉取出单商品」时每次都重跑一轮。
-_AD_COPY_CACHE: Dict[str, Dict[str, Any]] = {}
-_AD_COPY_CACHE_TTL = 300
-_AD_COPY_CACHE_LOCK = threading.Lock()
-
-
-def _ad_copy_cache_key(shop_id: str, start_date: str, end_date: str,
-                       account_id: str = "") -> str:
-    return f"{account_id}|{shop_id}|{start_date}|{end_date}"
+# 出单预览落本地 SQLite（v2.23）：同一店铺 / 区间再次打开直接读本地，
+# 只有过期或用户点「同步赛狐状态」才重新拉。默认 6 小时，手动同步随时可覆盖。
+_AD_COPY_LOCAL_TTL = adcs.DEFAULT_TTL_SECONDS
 
 
 class AdCopyCreateRequest(BaseModel):
@@ -1979,30 +1973,77 @@ def _ad_copy_campaign_window(end_date: str) -> str:
     return (end - datetime.timedelta(days=89)).isoformat()
 
 
+def _ad_copy_add_warning(preview: Dict[str, Any], text: str) -> None:
+    """给预览补一条提示，重复读取本地快照时不重复堆叠。"""
+    warnings = preview.setdefault("warnings", [])
+    if text not in warnings:
+        warnings.append(text)
+
+
+def _ad_copy_campaign_names(campaigns: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """本地只存活动 ID + 名称，用于防重名；完整配置已经在预览 rows 里。
+
+    全店活动原始行有 3000+ 条、约 11MB，每个日期区间都存一份会让数据库迅速膨胀。
+    复制前本来就会强制同步赛狐，所以本地不需要保留完整活动行。
+    """
+    out: List[Dict[str, str]] = []
+    for c in campaigns or []:
+        cid = str(c.get("campaignId") or c.get("campaign_id") or "")
+        name = str(c.get("name") or "")
+        if cid or name:
+            out.append({"campaignId": cid, "name": name})
+    return out
+
+
 def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str,
                       refresh: bool = False) -> tuple:
-    """拉出单父体 + 广告配置，返回 ``(预览数据, 原始活动列表)``。"""
+    """读预览：本地快照优先，过期 / 手动同步才调赛狐。
+
+    返回 ``(预览数据, 原始活动列表)``。``refresh=True`` 用于「同步赛狐状态」
+    和复制前的强制核对，不会走本地快照。
+    """
     shop = db.get_shop(shop_id)
     if not shop:
         raise HTTPException(status_code=404, detail=f"店铺不存在：{shop_id}")
+
+    account_id = str(shop.get("account_id") or "")
+    local = None
+    local_error = ""
+    if not refresh:
+        try:
+            local = adcs.load_snapshot(account_id, shop_id, start_date, end_date)
+        except Exception as exc:  # noqa: BLE001 - 本地库异常不能阻断赛狐读取
+            local_error = str(exc)
+        if local and local["sync"].get("fresh"):
+            preview = local["preview"]
+            if not sf.has_valid_cookies():
+                _ad_copy_add_warning(
+                    preview,
+                    "当前显示本地快照；赛狐 Cookie 未配置或已过期，复制前请先登录",
+                )
+            return preview, local["campaigns"]
+
     if not sf.has_valid_cookies():
+        if local:
+            preview = local["preview"]
+            preview["sync"]["fresh"] = False
+            preview["sync"]["stale"] = True
+            _ad_copy_add_warning(
+                preview,
+                f"赛狐 Cookie 未配置或已过期，已显示上次本地快照（{preview['sync'].get('synced_at')}）",
+            )
+            return preview, local["campaigns"]
         raise HTTPException(
             status_code=401,
             detail="赛狐 Cookie 未配置或已过期，请先在「同步与 Cookie 设置」导入登录态",
         )
 
-    account_id = str(shop.get("account_id") or "")
-    cache_key = _ad_copy_cache_key(shop_id, start_date, end_date, account_id)
-    if not refresh:
-        with _AD_COPY_CACHE_LOCK:
-            cached = _AD_COPY_CACHE.get(cache_key)
-        if cached and time.time() - cached["ts"] < _AD_COPY_CACHE_TTL:
-            return cached["preview"], cached["campaigns"]
-
     parents = db.get_parent_sku_map(shop_id)
     meta = {str(g.get("parent_sku") or ""): g
             for g in db.get_products_grouped_by_parent(shop_id)}
     warnings: List[str] = []
+    if local_error:
+        warnings.append(f"本地快照读取失败，已改为直接读赛狐：{local_error}")
     if not parents:
         warnings.append("本地库暂无该店铺商品，请先同步商品；出单商品无法归到父 SKU 时不会列出")
 
@@ -2081,9 +2122,28 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str,
                     for row in rows:
                         row["_ad_copy_dimension"] = dim
                         search_rows.append(row)
-    except HTTPException:
+    except HTTPException as exc:
+        # 本地有旧快照时，Cookie 失效也先让用户看到上次结果，并明确标注不是最新。
+        if local and exc.status_code == 401:
+            preview = local["preview"]
+            preview["sync"]["fresh"] = False
+            preview["sync"]["stale"] = True
+            _ad_copy_add_warning(
+                preview,
+                f"赛狐登录态失效，已显示上次本地快照（{preview['sync'].get('synced_at')}）：{exc.detail}",
+            )
+            return preview, local["campaigns"]
         raise
     except Exception as exc:  # noqa: BLE001 - 前端要拿到可操作的失败原因
+        if local:
+            preview = local["preview"]
+            preview["sync"]["fresh"] = False
+            preview["sync"]["stale"] = True
+            _ad_copy_add_warning(
+                preview,
+                f"赛狐读取失败，已显示上次本地快照（{preview['sync'].get('synced_at')}）：{exc}",
+            )
+            return preview, local["campaigns"]
         raise HTTPException(status_code=502, detail=f"读取赛狐数据失败：{exc}") from exc
 
     index = adc.build_campaign_index(campaigns, ad_products, search_rows, parents)
@@ -2157,8 +2217,20 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str,
         },
         "warnings": warnings,
     }
-    with _AD_COPY_CACHE_LOCK:
-        _AD_COPY_CACHE[cache_key] = {"ts": time.time(), "preview": preview, "campaigns": campaigns}
+    try:
+        sync_meta = adcs.save_snapshot(
+            account_id, shop_id, start_date, end_date, preview,
+            _ad_copy_campaign_names(campaigns),
+            ttl_seconds=_AD_COPY_LOCAL_TTL,
+        )
+    except Exception as exc:  # noqa: BLE001 - 落盘失败不能影响本次预览
+        warnings.append(f"本地快照写入失败，本次结果仍可正常使用：{exc}")
+        sync_meta = {
+            "synced_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "expires_at": "", "ttl_seconds": _AD_COPY_LOCAL_TTL,
+            "age_seconds": 0, "fresh": True, "pending_verify": 0,
+        }
+    preview["sync"] = {**sync_meta, "source": "remote"}
     return preview, campaigns
 
 
@@ -2176,7 +2248,9 @@ def create_ad_copy(req: AdCopyCreateRequest):
     if not req.campaign_ids:
         raise HTTPException(status_code=400, detail="请至少选择一个要复制的广告活动")
     start_date, end_date = _ad_copy_range(req.start_date, req.end_date)
-    preview, campaigns = _ad_copy_snapshot(req.shop_id, start_date, end_date)
+    # 复制是写操作：必须按赛狐当前活动名和配置核对，不能拿本地旧快照直接建，
+    # 否则可能撞名或复制到已经被改过的预算 / 投放词。浏览仍然走本地优先。
+    preview, campaigns = _ad_copy_snapshot(req.shop_id, start_date, end_date, refresh=True)
 
     flat: Dict[str, Dict[str, Any]] = {}
     for row in preview["rows"]:
@@ -2218,7 +2292,13 @@ def create_ad_copy(req: AdCopyCreateRequest):
             for payload in payloads:
                 payload_name = str((payload.get("spCampaignInfo") or {}).get("name") or new_name)
                 reserved.add(payload_name.lower())
-                target_type = "asin" if not (payload.get("spTargetInfo") or {}).get("keywordTarget") else "keyword"
+                sp_target = payload.get("spTargetInfo") or {}
+                if sp_target.get("autoTarget"):
+                    target_type = "auto"
+                elif sp_target.get("keywordTarget"):
+                    target_type = "keyword"
+                else:
+                    target_type = "asin"
                 try:
                     resp = sf.create_sp_ad(payload)
                     check = sf.check_create_result(resp)
@@ -2235,20 +2315,45 @@ def create_ad_copy(req: AdCopyCreateRequest):
                         "raw": resp,
                     })
                 results.append({
+                    **check,
+                    # 前端用 campaign_id 找原活动；新活动 ID 单独放在 new_campaign_id，
+                    # 不能被 check 返回的 campaignId 覆盖，否则即时更新会找不到父体。
                     "campaign_id": str(campaign_id),
+                    "source_campaign_id": str(campaign_id),
+                    "new_campaign_id": str(check.get("campaign_id") or ""),
                     "source_name": cfg.get("name") or "",
                     "campaign_name": payload_name,
                     "target_type": target_type,
-                    **check,
                 })
 
+    sync = preview.get("sync") or {}
+    local_saved = False
+    local_save_error = ""
     if created:
         with _AD_COVERAGE_LOCK:
             _AD_COVERAGE_CACHE.pop(req.shop_id, None)
-        with _AD_COPY_CACHE_LOCK:
-            _AD_COPY_CACHE.pop(_ad_copy_cache_key(
-                req.shop_id, start_date, end_date,
-                str(shop.get("account_id") or "")), None)
+        # 把新活动写回本地快照：下次打开或换页面回来，仍然能看到
+        # 「刚刚创建，待同步确认」，不会因为没重新拉赛狐就消失。
+        preview = adc.apply_copy_to_preview(preview, results)
+        for res in results:
+            if not res.get("success") or not res.get("new_campaign_id"):
+                continue
+            campaigns.append({
+                "campaignId": res.get("new_campaign_id"),
+                "name": res.get("campaign_name") or "",
+                "state": "enabled",
+            })
+        try:
+            sync = adcs.save_snapshot(
+                str(shop.get("account_id") or ""), req.shop_id,
+                start_date, end_date, preview, _ad_copy_campaign_names(campaigns),
+                ttl_seconds=_AD_COPY_LOCAL_TTL,
+            )
+            sync["source"] = "local_update"
+            preview.setdefault("sync", {}).update(sync)
+            local_saved = True
+        except Exception as exc:  # noqa: BLE001 - 广告已经建好，不能因为落盘失败报复制失败
+            local_save_error = str(exc)
     return {
         "ok": True,
         "shop_id": req.shop_id,
@@ -2258,6 +2363,9 @@ def create_ad_copy(req: AdCopyCreateRequest):
         "total": len(results),
         "results": results,
         "failures": failures,
+        "sync": sync,
+        "local_saved": local_saved,
+        "local_save_error": local_save_error,
     }
 
 
@@ -2975,6 +3083,7 @@ def _open_browser(url: str) -> None:
 def _on_startup():
     """应用启动时初始化数据库和调度器。"""
     db.init_db()
+    adcs.ensure_schema()
     shop_daily.ensure_table()
     scheduler.start_scheduler()
 
@@ -2991,7 +3100,7 @@ if __name__ == "__main__":
     host, port = "127.0.0.1", 8000
     url = f"http://{host}:{port}"
     threading.Timer(1.5, _open_browser, args=(url,)).start()
-    print(f"\n  Amazon Bulk Ads Generator v2.0 已启动 -> {url}")
+    print(f"\n  Amazon Bulk Ads Generator v{__version__} 已启动 -> {url}")
     print(f"  本地词库：{len(noun_matcher.dictionary)} 条  ({noun_matcher.dict_path})")
     print(f"  Cookie 状态：{'有效' if sf.has_valid_cookies() else '未配置'}")
     print(f"  定时任务：商品同步=每周一03:00, 搜索词同步=每日02:00 (Asia/Tokyo)\n")
