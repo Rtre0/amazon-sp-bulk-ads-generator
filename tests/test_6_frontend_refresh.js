@@ -58,12 +58,14 @@ const REMATCH_TABLE = {
 };
 
 const fetchLog = [];
+const fetchBodies = [];
 let delayAdCopyPreview = false;
 
 function makeFetch() {
   return async (url, opts = {}) => {
     const u = String(url);
     fetchLog.push(u);
+    fetchBodies.push({ url: u, body: opts.body || '' });
     const json = (obj, ok = true) => ({
       ok,
       status: ok ? 200 : 400,
@@ -103,6 +105,9 @@ function makeFetch() {
                                               acos: 15, roas: 6.67 } }] }],
         summary: { parents: 1, campaigns: 1, orders: 3, qty: 4, cancelled: 1,
                    tiers: { none: 0, low: 1, mid: 0, high: 0 } },
+        sync: { synced_at: '2026-12-03 09:00:00', expires_at: '2026-12-03 15:00:00',
+                ttl_seconds: 21600, age_seconds: 30, fresh: true,
+                source: 'local', pending_verify: 0 },
         warnings: [],
       };
       if (delayAdCopyPreview) return new Promise(resolve => setTimeout(() => resolve(json(payload)), 250));
@@ -110,8 +115,12 @@ function makeFetch() {
     }
     if (u.endsWith('/api/ad-copy/copy')) {
       return json({
-        ok: true, created: 1, failed: 0, total: 1,
-        results: [{ success: true, campaign_id: '111',
+        ok: true, created: 1, failed: 0, total: 1, local_saved: true,
+        sync: { synced_at: '2026-12-03 09:05:00', expires_at: '2026-12-03 15:05:00',
+                ttl_seconds: 21600, age_seconds: 0, fresh: true,
+                source: 'local_update', pending_verify: 1 },
+        results: [{ success: true, campaign_id: '111', source_campaign_id: '111',
+                    new_campaign_id: '222',
                     source_name: 'rs175矮桌-手动-广泛ちゃぶ台',
                     campaign_name: 'rs175矮桌-手动-广泛ちゃぶ台_复制1' }],
         failures: [],
@@ -280,7 +289,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   check('未收录错误保留原文',
         vm.pcFriendlyReason('未知错误 XYZ') === '未知错误 XYZ');
 
-  console.log('\n[11] 出单复制广告（v2.22）');
+  console.log('\n[11] 出单复制广告（v2.23）');
   const navTexts = [...window.document.querySelectorAll('button')].map(b => b.textContent.trim());
   check('主导航有「出单复制广告」', navTexts.some(t => t.includes('出单复制广告')));
   check('暴露 ac 状态与方法', typeof vm.loadAdCopy === 'function' && typeof vm.createAdCopies === 'function');
@@ -295,6 +304,12 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   await vm.loadAdCopy();
   await sleep(30);
   check('预览接口拉到出单父体', vm.acRows.length === 1 && vm.acRows[0].parent_sku === 'rs175');
+  check('预览带回本地快照信息', vm.acSync.source === 'local' &&
+        vm.acSync.synced_at === '2026-12-03 09:00:00' && vm.acSync.fresh === true,
+        JSON.stringify(vm.acSync));
+  check('页面提示这是本地快照',
+        String(window.document.body.textContent).includes('本地快照') &&
+        String(window.document.body.textContent).includes('上次同步'));
   check('默认只看优先放量等级', vm.acTier === 'low' && vm.acFilteredRows.length === 1);
   vm.acTier = 'high';
   check('切到不建议等级后列表为空', vm.acFilteredRows.length === 0);
@@ -347,10 +362,18 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   await sleep(280);
   check('复制后不再自动重拉订单/广告/报表',
         fetchLog.filter(u => u.endsWith('/api/ad-copy/preview')).length === previewCallsBefore);
+  check('复制后同步状态切换为本地更新', vm.acSync.source === 'local_update' &&
+        vm.acSync.pending_verify === 1, JSON.stringify(vm.acSync));
   check('仍可继续操作（按钮未锁死）', vm.acCopying === false);
   const refreshBtn = [...window.document.querySelectorAll('button')]
-    .find(b => b.textContent.includes('刷新赛狐状态'));
-  check('提供手动刷新入口', !!refreshBtn);
+    .find(b => b.textContent.includes('同步赛狐状态'));
+  check('提供手动同步入口', !!refreshBtn);
+  const previewBefore = fetchBodies.filter(x => x.url.endsWith('/api/ad-copy/preview')).length;
+  await vm.acRefreshStatus();
+  const previewCalls = fetchBodies.filter(x => x.url.endsWith('/api/ad-copy/preview'));
+  const lastPreviewBody = previewCalls.length > previewBefore
+    ? JSON.parse(previewCalls[previewCalls.length - 1].body || '{}') : {};
+  check('手动同步会跳过本地快照', lastPreviewBody.refresh === true, JSON.stringify(lastPreviewBody));
   window.confirm = originalConfirm;
   delayAdCopyPreview = false;
 
