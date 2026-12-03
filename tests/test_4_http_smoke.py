@@ -339,7 +339,7 @@ try:
 except urllib.error.URLError as exc:
     check("品类接口可达", False, str(exc))
 
-# ---------------- v2.22 出单复制广告 ----------------
+# ---------------- v2.22 / v2.23 出单复制广告 ----------------
 print("\n[13] POST /api/ad-copy/*（接口可达 + 入参校验）")
 
 

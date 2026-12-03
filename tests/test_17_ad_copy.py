@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.22 验收测试：出单复制广告的数据还原与命名。
+"""v2.23 验收测试：出单复制广告的数据还原、本地快照与命名。
 
 只测纯逻辑，不碰网络：
   1. 出单聚合：自然单 / 广告单不区分，取消单也算作出单，但件数单独记
@@ -10,13 +10,17 @@
 """
 import datetime
 import os
+import sqlite3
 import sys
+import tempfile
+from unittest.mock import patch
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
 sys.stdout.reconfigure(encoding="utf-8")
 
 from core import ad_copy as ac  # noqa: E402
+from core import ad_copy_store as acs  # noqa: E402
 from core import sellfox_client as sf  # noqa: E402
 
 OK = FAIL = 0
@@ -33,7 +37,7 @@ def check(name, cond, detail=""):
 
 
 print("=" * 78)
-print("v2.22 验收：出单复制广告")
+print("v2.23 验收：出单复制广告")
 print("=" * 78)
 
 print("\n[1] 出单聚合（取消单也算作出单）")
@@ -194,6 +198,173 @@ for bad in ({"products": [], "keywords": c["keywords"]},
         check("残缺配置必须拒绝创建", False, str(bad))
     except ValueError:
         check("残缺配置必须拒绝创建", True)
+
+print("\n[5] 本地快照")
+tmpdir = tempfile.mkdtemp(prefix="adcopy_")
+conn = sqlite3.connect(os.path.join(tmpdir, "snap.db"))
+conn.row_factory = sqlite3.Row
+acs.ensure_schema(conn)
+now = datetime.datetime(2026, 12, 3, 9, 0, 0)
+snap_preview = {
+    "ok": True,
+    "rows": [{"parent_sku": "rs175", "campaigns": [{"campaign_id": "111", "name": "A"}]}],
+    "summary": {"parents": 1, "campaigns": 1},
+    "warnings": [],
+}
+meta = acs.save_snapshot(
+    "acc1", "STORE1", "2026-12-01", "2026-12-03",
+    snap_preview, [{"campaignId": "111", "name": "A"}],
+    ttl_seconds=3600, conn=conn, now=now,
+)
+check("快照写入返回同步时间", meta["synced_at"] == "2026-12-03 09:00:00", str(meta))
+check("快照默认有效", meta["fresh"] is True and meta["ttl_seconds"] == 3600)
+local = acs.load_snapshot("acc1", "STORE1", "2026-12-01", "2026-12-03",
+                          conn=conn, now=now + datetime.timedelta(minutes=30))
+check("能按账号/店铺/区间读回快照", local is not None and
+      local["preview"]["rows"][0]["parent_sku"] == "rs175")
+check("读回时标记为本地来源", local["sync"]["source"] == "local" and
+      local["sync"]["fresh"] is True, str(local["sync"]))
+check("快照带活动名列表供防重名", local["campaigns"][0]["name"] == "A")
+expired = acs.load_snapshot("acc1", "STORE1", "2026-12-01", "2026-12-03",
+                            conn=conn, now=now + datetime.timedelta(hours=2))
+check("超过 TTL 标记过期", expired["sync"]["fresh"] is False)
+check("不同账号不会串快照",
+      acs.load_snapshot("acc2", "STORE1", "2026-12-01", "2026-12-03",
+                        conn=conn, now=now) is None)
+acs.save_snapshot("acc1", "STORE1", "2026-10-01", "2026-10-02", {}, [],
+                  conn=conn, now=now - datetime.timedelta(days=40))
+acs.save_snapshot("acc1", "STORE1", "2026-12-01", "2026-12-03", snap_preview, [],
+                  conn=conn, now=now)
+check("超过 30 天的旧区间快照自动清理",
+      acs.load_snapshot("acc1", "STORE1", "2026-10-01", "2026-10-02",
+                        conn=conn, now=now) is None)
+
+print("\n[6] 复制后写回本地快照")
+base_campaigns = [
+    {"campaign_id": str(100 + i), "name": f"A{i}", "state": "enabled",
+     "keywords": [{"keywordText": "x", "matchType": "broad", "bid": "10"}],
+     "targetings": [], "auto_bids": {}, "performance": {}}
+    for i in range(3)
+]
+copy_preview = {
+    "rows": [{"parent_sku": "rs175", "orders": 2, "qty": 3, "tier": "low",
+              "tier_label": "1-3 条 · 优先放量", "campaigns": base_campaigns}],
+    "summary": {"campaigns": 3, "tiers": {"none": 0, "low": 1, "mid": 0, "high": 0}},
+    "sync": {"pending_verify": 0},
+}
+copy_results = [
+    {"success": True, "campaign_id": "100", "source_campaign_id": "100",
+     "new_campaign_id": "900", "campaign_name": "A0_复制1", "target_type": "keyword"},
+    {"success": False, "campaign_id": "101", "campaign_name": "A1_复制1"},
+]
+updated = ac.apply_copy_to_preview(copy_preview, copy_results, now=now)
+src0 = updated["rows"][0]["campaigns"][0]
+new0 = updated["rows"][0]["campaigns"][-1]
+check("原活动标记已复制", src0["copied"] is True and src0["selected"] is False)
+check("新活动写入本地并标待核对",
+      new0["campaign_id"] == "900" and new0["just_created"] is True and
+      new0["pending_verify"] is True and new0["source_campaign_id"] == "100")
+check("失败结果不会插进快照", len(updated["rows"][0]["campaigns"]) == 4)
+check("父体广告条数重算并升级分级",
+      updated["rows"][0]["campaign_count"] == 4 and updated["rows"][0]["tier"] == "mid",
+      str(updated["rows"][0]))
+check("汇总和待核对数量同步更新",
+      updated["summary"]["campaigns"] == 4 and
+      updated["sync"]["pending_verify"] == 1 and
+      updated["sync"]["local_update_count"] == 1)
+check("新活动表现清零", new0["performance"]["ad_cost"] == 0 and
+      new0["performance"]["roas"] == 0)
+
+acs.invalidate_snapshot("acc1", "STORE1", "2026-12-01", "2026-12-03", conn=conn)
+check("可删除指定快照",
+      acs.load_snapshot("acc1", "STORE1", "2026-12-01", "2026-12-03",
+                        conn=conn, now=now) is None)
+conn.close()
+
+print("\n[7] 预览本地优先")
+import main as app_main  # noqa: E402
+local_preview = {
+    "ok": True, "shop_id": "STORE1", "rows": [], "summary": {}, "warnings": [],
+    "sync": {"synced_at": "2026-12-03 09:00:00", "fresh": True, "source": "local"},
+}
+with patch.object(app_main.db, "get_shop", return_value={"shop_id": "STORE1", "account_id": "acc1"}), \
+     patch.object(app_main.adcs, "load_snapshot", return_value={
+         "preview": local_preview, "campaigns": [], "sync": local_preview["sync"],
+     }), \
+     patch.object(app_main.sf, "has_valid_cookies", return_value=False):
+    got, _ = app_main._ad_copy_snapshot("STORE1", "2026-12-01", "2026-12-03")
+check("本地快照有效时不调用赛狐", got is local_preview and
+      got["sync"]["source"] == "local")
+slim = app_main._ad_copy_campaign_names([
+    {"campaignId": "1", "name": "A", "adCost": "999", "raw": "x" * 100},
+    {"campaignId": "2", "name": "B"},
+])
+check("本地只存活动 ID 和名称，避免快照膨胀",
+      slim == [{"campaignId": "1", "name": "A"}, {"campaignId": "2", "name": "B"}],
+      str(slim))
+
+stale_preview = {
+    **local_preview,
+    "sync": {"synced_at": "2026-12-01 09:00:00", "fresh": False, "source": "local"},
+}
+with patch.object(app_main.db, "get_shop", return_value={"shop_id": "STORE1", "account_id": "acc1"}), \
+     patch.object(app_main.adcs, "load_snapshot", return_value={
+         "preview": stale_preview, "campaigns": [], "sync": stale_preview["sync"],
+     }), \
+     patch.object(app_main.sf, "has_valid_cookies", return_value=False):
+    got, _ = app_main._ad_copy_snapshot("STORE1", "2026-12-01", "2026-12-03")
+check("Cookie 失效时降级显示旧快照",
+      got["sync"]["fresh"] is False and
+      any("上次本地快照" in w for w in got["warnings"]), str(got.get("warnings")))
+
+print("\n[8] 复制成功后写回本地并返回正确结果")
+copy_cfg = ac.campaign_config({
+    "campaignId": "111", "name": "rs175矮桌-手动", "state": "enabled",
+    "campaignTargetingType": "manual", "strategy": "manual",
+    "dailyBudget": "100", "defaultBid": "20",
+    "startDate": "2026-12-01", "endDate": "2026-12-31",
+})
+copy_cfg["products"] = [{"sku": "rs175-a", "asin": "B0OWN00001"}]
+copy_cfg["keywords"] = [{"keywordText": "x", "matchType": "broad", "bid": "10"}]
+copy_preview = {
+    "ok": True, "shop_id": "STORE1",
+    "rows": [{"parent_sku": "rs175", "orders": 2, "qty": 2, "tier": "low",
+              "campaigns": [copy_cfg]}],
+    "summary": {"campaigns": 1, "tiers": {"none": 0, "low": 1, "mid": 0, "high": 0}},
+    "warnings": [],
+    "sync": {"synced_at": "2026-12-03 09:00:00", "fresh": True, "source": "remote"},
+}
+saved = {}
+
+
+def fake_save(account_id, shop_id, start_date, end_date, preview, campaigns,
+              ttl_seconds=0, **kwargs):
+    saved.update({"preview": preview, "campaigns": campaigns})
+    return {"synced_at": "2026-12-03 09:05:00", "expires_at": "2026-12-03 15:05:00",
+            "ttl_seconds": ttl_seconds, "age_seconds": 0, "fresh": True,
+            "pending_verify": 1}
+
+
+with patch.object(app_main.db, "get_shop", return_value={"shop_id": "STORE1", "account_id": "acc1"}), \
+     patch.object(app_main, "_ad_copy_snapshot", return_value=(copy_preview, [{"campaignId": "111", "name": "rs175矮桌-手动"}])), \
+     patch.object(app_main.sf, "use_account", return_value=__import__("contextlib").nullcontext()), \
+     patch.object(app_main.sf, "create_sp_ad", return_value={"code": 0}), \
+     patch.object(app_main.sf, "check_create_result", return_value={
+         "success": True, "campaign_id": "NEW1", "errors": [],
+     }), \
+     patch.object(app_main.adcs, "save_snapshot", side_effect=fake_save):
+    resp = app_main.create_ad_copy(app_main.AdCopyCreateRequest(
+        shop_id="STORE1", start_date="2026-12-01", end_date="2026-12-03",
+        campaign_ids=["111"],
+    ))
+check("复制结果保留原活动 ID 供前端定位",
+      resp["results"][0]["campaign_id"] == "111" and
+      resp["results"][0]["source_campaign_id"] == "111", str(resp["results"][0]))
+check("新活动 ID 单独返回", resp["results"][0]["new_campaign_id"] == "NEW1")
+check("复制成功写回本地快照", resp["local_saved"] is True and
+      saved["preview"]["rows"][0]["campaigns"][-1]["just_created"] is True)
+check("本地快照补上新活动名", saved["campaigns"][-1]["campaignId"] == "NEW1")
+check("返回同步状态供前端展示", resp["sync"]["source"] == "local_update")
 
 print()
 print(f"结果：PASS {OK}  FAIL {FAIL}")
