@@ -71,7 +71,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.23.0"
+__version__ = "2.24.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -247,6 +247,36 @@ class AdCopyCreateRequest(BaseModel):
     campaign_ids: List[str] = []
 
 
+class AdCopyAutoAdRequest(BaseModel):
+    """出单复制广告：给单个父 SKU 一键开自动广告（v2.24）。
+
+    本质复用「自动广告 → 接口直推」那套链路：一个父体一个自动活动，
+    挂该父体全部子体，自动 4 组竞价。这里只把活动名、预算、竞价策略
+    等参数开放出来，让用户在出单页面上直接改，不用跳回自动广告页。
+    """
+
+    shop_id: str
+    parent_sku: str
+    start_date: str = ""
+    end_date: str = ""
+    campaign_name: str = ""
+    daily_budget: Any = 100
+    strategy: str = "Fixed bid"      # 接受 Bulk 文案或赛狐枚举
+    default_bid: Any = 25
+    bid_close: Any = 25
+    bid_loose: Any = 20
+    bid_substitutes: Any = 25
+    bid_complements: Any = 20
+    campaign_site: str = "amazonAll"
+    placement_top_pct: Any = 0
+    placement_rest_pct: Any = 0
+    placement_product_pct: Any = 0
+    placement_business_pct: Any = 0
+    portfolio_id: str = ""
+    include_targeting: bool = True
+    include_placement: bool = True
+
+
 # ===========================================================================
 # 页面与健康检查
 # ===========================================================================
@@ -409,7 +439,9 @@ def create_auto_via_api(req: AutoAdCreateRequest):
     for seq, item in enumerate(req.products, 1):
         parent_sku = str(item.get("parent_sku") or "").strip()
         prod_name = str(item.get("product_name") or "商品").strip() or "商品"
-        campaign_name = f"{parent_sku}_{prod_name}_自动_{today_str}"
+        # 出单复制广告里「一键开自动广告」允许自定义活动名，其余调用方不传则沿用旧口径
+        campaign_name = (str(item.get("campaign_name") or "").strip()
+                         or f"{parent_sku}_{prod_name}_自动_{today_str}")
         try:
             children = item.get("children") or []
             products = [
@@ -2156,8 +2188,9 @@ def _ad_copy_snapshot(shop_id: str, start_date: str, end_date: str,
             items.append({
                 **cfg,
                 "type_label": "自动" if cfg["targeting_type"].lower() == "auto" else "手动",
-                "state_label": {"enabled": "已开启", "paused": "已暂停"}.get(
-                    cfg["state"], cfg["state"] or "未知"),
+                "state_label": {
+                    "enabled": "已开启", "paused": "已暂停", "archived": "已归档",
+                }.get(cfg["state"], cfg["state"] or "未知"),
                 "keyword_count": len(cfg.get("keywords") or []),
                 "targeting_count": len(cfg.get("targetings") or []),
                 "auto_bid_count": len(cfg.get("auto_bids") or []),
@@ -2366,6 +2399,250 @@ def create_ad_copy(req: AdCopyCreateRequest):
         "sync": sync,
         "local_saved": local_saved,
         "local_save_error": local_save_error,
+    }
+
+
+# 赛狐枚举 → Bulk 文案（自动广告页用的下拉值）
+_AUTO_BULK_STRATEGY = {v: k for k, v in _AUTO_STRATEGY_MAP.items()}
+
+
+def _ad_copy_record_auto_ad(
+    shop_id: str,
+    start_date: str,
+    end_date: str,
+    parent_sku: str,
+    campaign_name: str,
+    campaign_id: str,
+    **extra: Any,
+) -> bool:
+    """把刚创建的自动广告写回本地快照（v2.24）。
+
+    出单页默认读本地快照，如果不写回，用户刷新页面就看不到刚开的广告，
+    容易重复开第二条。写回后标记「刚刚创建，待同步确认」，与复制广告一致。
+    """
+    if not (start_date and end_date):
+        return False
+    shop = db.get_shop(shop_id)
+    if not shop:
+        return False
+    account_id = str(shop.get("account_id") or "")
+    snap = adcs.load_snapshot(account_id, shop_id, start_date, end_date)
+    if not snap:
+        return False
+
+    preview = snap.get("preview") or {}
+    campaigns = snap.get("campaigns") or []
+    rows = preview.get("rows") or []
+    row = next(
+        (r for r in rows if str(r.get("parent_sku") or "") == parent_sku), None
+    )
+    if row is None:
+        return False
+
+    stamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    row.setdefault("campaigns", []).append({
+        "campaign_id": campaign_id or f"pending_auto_{stamp}",
+        "name": campaign_name,
+        "state": "enabled",
+        "state_label": "刚刚创建",
+        "serving_status": "",
+        "serving_name": "",
+        "targeting_type": "auto",
+        "campaign_type": "auto",
+        "strategy": str(extra.get("strategy") or "manual"),
+        "daily_budget": str(extra.get("daily_budget") or "100"),
+        "default_bid": str(extra.get("default_bid") or "25"),
+        "portfolio_id": str(extra.get("portfolio_id") or ""),
+        "start_date": "",
+        "end_date": "",
+        "campaign_site": str(extra.get("campaign_site") or "amazonAll"),
+        "placement_top": "0",
+        "placement_product_page": "0",
+        "placement_rest_of_search": "0",
+        "placement_business": "0",
+        "keywords": [],
+        "targetings": [],
+        "auto_bids": [1, 2, 3, 4],
+        "products": [],
+        "performance": {
+            "impressions": 0, "clicks": 0, "ad_cost": 0, "ad_orders": 0,
+            "ad_sales": 0, "ctr": 0, "cpc": 0, "acos": 0, "roas": 0,
+        },
+        "config_note": "刚刚创建的自动广告，等待同步确认",
+        "type_label": "自动",
+        "keyword_count": 0,
+        "targeting_count": 0,
+        "auto_bid_count": 4,
+        "product_count": int(extra.get("product_count") or 0),
+        "selected": False,
+        "copied": False,
+        "just_created": True,
+        "pending_verify": True,
+    })
+
+    items = row.get("campaigns") or []
+    row["campaign_count"] = len(items)
+    row["enabled_count"] = sum(1 for c in items if c.get("state") == "enabled")
+    row["paused_count"] = sum(1 for c in items if c.get("state") == "paused")
+    row.update(adc.ad_count_tier(len(items)))
+
+    summary = preview.setdefault("summary", {})
+    summary["campaigns"] = sum(len(r.get("campaigns") or []) for r in rows)
+    summary["tiers"] = {
+        tier: sum(1 for r in rows if r.get("tier") == tier)
+        for tier in ("none", "low", "mid", "high")
+    }
+
+    if campaign_id:
+        campaigns.append({
+            "campaignId": campaign_id, "name": campaign_name, "state": "enabled",
+        })
+    sync = preview.setdefault("sync", {})
+    sync["pending_verify"] = int(sync.get("pending_verify") or 0) + 1
+    sync["local_update_count"] = int(sync.get("local_update_count") or 0) + 1
+    sync["local_update_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    adcs.save_snapshot(
+        account_id, shop_id, start_date, end_date, preview,
+        _ad_copy_campaign_names(campaigns), ttl_seconds=_AD_COPY_LOCAL_TTL,
+    )
+    return True
+
+
+@app.post("/api/ad-copy/create-auto-ad")
+def create_ad_copy_auto_ad(req: AdCopyAutoAdRequest):
+    """给单个出单父体一键开自动广告（复用自动广告的接口直推链路）。
+
+    和「自动广告 → 接口创建」完全同一套规则：一个父体一个活动，
+    挂该父体全部子体，自动 4 组竞价（紧密 / 宽泛 / 同类 / 关联）。
+    区别只是活动名、预算、竞价策略等由出单页面直接传进来。
+    """
+    shop_id = str(req.shop_id or "").strip()
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="请先选择店铺")
+    parent_sku = str(req.parent_sku or "").strip()
+    if not parent_sku:
+        raise HTTPException(status_code=400, detail="请指定要开广告的父 SKU")
+
+    shop = db.get_shop(shop_id)
+    if not shop:
+        raise HTTPException(status_code=404, detail=f"店铺不存在：{shop_id}")
+    if not sf.has_valid_cookies():
+        raise HTTPException(
+            status_code=401,
+            detail="赛狐 Cookie 未配置或已过期，请先在「同步与 Cookie 设置」导入登录态",
+        )
+
+    group = next(
+        (g for g in db.get_products_grouped_by_parent(shop_id)
+         if str(g.get("parent_sku") or "") == parent_sku),
+        None,
+    )
+    if not group:
+        raise HTTPException(
+            status_code=400,
+            detail=f"本地商品库没有父 SKU「{parent_sku}」，请先同步商品再开广告",
+        )
+    children = group.get("children") or []
+    if not children:
+        raise HTTPException(
+            status_code=400,
+            detail=f"父 SKU「{parent_sku}」没有可投放的子体（缺 MSKU / ASIN）",
+        )
+
+    def _num(value: Any, default: float) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    product_name = str(group.get("product_name") or "商品").strip() or "商品"
+    today_str = datetime.datetime.now().strftime("%Y%m%d")
+    campaign_name = (
+        str(req.campaign_name or "").strip()
+        or f"{parent_sku}_{product_name}_自动_{today_str}"
+    )
+    daily_budget = _num(req.daily_budget, 100)
+    if daily_budget <= 0:
+        daily_budget = 100
+
+    raw_strategy = str(req.strategy or "").strip()
+    if raw_strategy in _AUTO_BULK_STRATEGY:          # 传的是赛狐枚举
+        bulk_strategy = _AUTO_BULK_STRATEGY[raw_strategy]
+    elif raw_strategy in _AUTO_STRATEGY_MAP:         # 传的是 Bulk 文案
+        bulk_strategy = raw_strategy
+    else:
+        bulk_strategy = "Fixed bid"
+
+    site = str(req.campaign_site or "amazonAll").strip()
+    if site not in ("amazonAll", "amazonBusiness", "amazonHaul"):
+        site = "amazonAll"
+
+    result = create_auto_via_api(AutoAdCreateRequest(
+        shop_id=shop_id,
+        products=[{
+            "parent_sku": parent_sku,
+            "product_name": product_name,
+            "campaign_name": campaign_name,
+            "assigned_budget": daily_budget,
+            "bid_close": _num(req.bid_close, 25),
+            "bid_loose": _num(req.bid_loose, 20),
+            "bid_substitutes": _num(req.bid_substitutes, 25),
+            "bid_complements": _num(req.bid_complements, 20),
+            "children": children,
+        }],
+        settings={
+            "bidding_strategy": bulk_strategy,
+            "default_bid": _num(req.default_bid, 25),
+            "campaign_site": site,
+            "placement_top_pct": _num(req.placement_top_pct, 0),
+            "placement_rest_pct": _num(req.placement_rest_pct, 0),
+            "placement_product_pct": _num(req.placement_product_pct, 0),
+            "placement_business_pct": _num(req.placement_business_pct, 0),
+            "bid_close": _num(req.bid_close, 25),
+            "bid_loose": _num(req.bid_loose, 20),
+            "bid_substitutes": _num(req.bid_substitutes, 25),
+            "bid_complements": _num(req.bid_complements, 20),
+            "portfolio_id": str(req.portfolio_id or ""),
+            "include_targeting": bool(req.include_targeting),
+            "include_placement": bool(req.include_placement),
+        },
+    ))
+
+    first = (result.get("results") or [{}])[0]
+    local_saved = False
+    if first.get("success"):
+        try:
+            local_saved = _ad_copy_record_auto_ad(
+                shop_id, req.start_date, req.end_date, parent_sku,
+                campaign_name, str(first.get("campaign_id") or ""),
+                daily_budget=daily_budget,
+                default_bid=_num(req.default_bid, 25),
+                strategy=_AUTO_STRATEGY_MAP.get(bulk_strategy, "manual"),
+                campaign_site=site,
+                portfolio_id=str(req.portfolio_id or ""),
+                product_count=len(children),
+            )
+        except Exception:  # noqa: BLE001 - 广告已建好，落盘失败不影响本次结果
+            local_saved = False
+        with _AD_COVERAGE_LOCK:
+            _AD_COVERAGE_CACHE.pop(shop_id, None)
+
+    return {
+        "ok": True,
+        "shop_id": shop_id,
+        "parent_sku": parent_sku,
+        "campaign_name": campaign_name,
+        "success": bool(first.get("success")),
+        "campaign_id": str(first.get("campaign_id") or ""),
+        "product_count": len(children),
+        "daily_budget": daily_budget,
+        "default_bid": _num(req.default_bid, 25),
+        "strategy": bulk_strategy,
+        "campaign_site": site,
+        "errors": first.get("errors") or [],
+        "summary": result.get("summary") or {},
+        "results": result.get("results") or [],
+        "local_saved": local_saved,
     }
 
 
