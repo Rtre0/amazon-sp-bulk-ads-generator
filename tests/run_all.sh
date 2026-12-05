@@ -17,7 +17,12 @@ else
   _VENV_PY="C:/Users/Administrator/.workbuddy-ai/binaries/python/envs/default/Scripts/python.exe"
 fi
 PY="${PY:-$_VENV_PY}"
-NODE="${NODE:-C:/Users/Administrator/.workbuddy-ai/binaries/node/versions/22.22.2-6/node.exe}"
+# 受管 node 的版本目录会随环境升级（22.22 → 22.23 …），写死路径会突然失效；
+# 优先用环境变量，其次自动取 versions 下最新的 node.exe。
+if [ -z "${NODE:-}" ]; then
+  NODE="$(ls -1d C:/Users/Administrator/.workbuddy-ai/binaries/node/versions/*/node.exe 2>/dev/null | tail -1)"
+fi
+NODE="${NODE:-C:/Users/Administrator/.workbuddy-ai/binaries/node/current/node.exe}"
 NODE_MODULES="${NODE_MODULES:-C:/Users/Administrator/.workbuddy-ai/binaries/node/workspace/node_modules}"
 
 total_pass=0
@@ -46,7 +51,7 @@ run_py () {
 }
 
 echo "==================================================================="
-echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.23.0)"
+echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.24.0)"
 echo "==================================================================="
 
 for f in tests/test_1_noun_matching.py tests/test_2_end_to_end.py \
