@@ -126,6 +126,20 @@ function makeFetch() {
         failures: [],
       });
     }
+    if (u.endsWith('/api/ad-copy/create-auto-ad')) {
+      const body = JSON.parse(opts.body || '{}');
+      return json({
+        ok: true, shop_id: body.shop_id, parent_sku: body.parent_sku,
+        campaign_name: body.campaign_name || '自动活动',
+        success: true, campaign_id: '333', product_count: 2,
+        daily_budget: body.daily_budget, default_bid: body.default_bid,
+        strategy: body.strategy || 'Fixed bid', campaign_site: body.campaign_site || 'amazonAll',
+        errors: [], local_saved: true,
+        summary: { total: 1, success: 1, failed: 0 },
+        results: [{ success: true, campaign_id: '333', campaign_name: body.campaign_name,
+                    parent_sku: body.parent_sku, product_count: 2 }],
+      });
+    }
     return json({ detail: 'unhandled ' + u }, false);
   };
 }
@@ -376,6 +390,84 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   check('手动同步会跳过本地快照', lastPreviewBody.refresh === true, JSON.stringify(lastPreviewBody));
   window.confirm = originalConfirm;
   delayAdCopyPreview = false;
+
+  console.log('\n[13] 出单复制广告：状态筛选 + 一键开自动广告（v2.24）');
+  await vm.loadAdCopy();
+  await sleep(30);
+  // 模拟真实店铺：同一个父体下还有暂停、归档的广告
+  vm.acRows[0].campaigns.push(
+    { campaign_id: '888', name: 'rs175矮桌-手动-精准-暂停', state: 'paused',
+      state_label: '已暂停', type_label: '手动', performance: {} },
+    { campaign_id: '999', name: 'rs175矮桌-自动-归档', state: 'archived',
+      state_label: '已归档', type_label: '自动', performance: {} },
+  );
+  check('广告状态默认只看已开启', vm.acState === 'enabled');
+  check('暂停 / 归档广告被默认筛掉',
+        vm.acStateRows[0].campaigns.length === 1 &&
+        vm.acStateRows[0].campaigns[0].campaign_id === '111',
+        JSON.stringify(vm.acStateRows[0].campaigns.map(c => c.state)));
+  check('分级按当前状态的广告条数重算',
+        vm.acStateRows[0].tier === 'low' && vm.acStateRows[0].view_count === 1,
+        `${vm.acStateRows[0].tier}/${vm.acStateRows[0].view_count}`);
+  check('父体仍显示全部广告的开停数量',
+        vm.acStateRows[0].enabled_count === 1 && vm.acStateRows[0].paused_count === 1 &&
+        vm.acStateRows[0].archived_count === 1);
+  vm.acState = 'paused';
+  check('只看暂停能看到暂停广告',
+        vm.acStateRows[0].campaigns.length === 1 &&
+        vm.acStateRows[0].campaigns[0].state === 'paused');
+  check('只看暂停时按暂停条数分级',
+        vm.acStateRows[0].tier === 'low' && vm.acStateRows[0].view_count === 1);
+  vm.acState = 'archived';
+  check('只看归档能看到归档广告',
+        vm.acStateRows[0].campaigns[0].state === 'archived');
+  vm.acState = 'all';
+  check('全部状态能看到三条广告', vm.acStateRows[0].campaigns.length === 3);
+  vm.acState = 'enabled';
+  vm.toggleAcAll();
+  check('全选只选当前可见的已开启广告', vm.acSelectedCampaigns.length === 1);
+  vm.toggleAcAll();
+  check('取消全选不影响被筛掉的广告', vm.acSelectedCampaigns.length === 0);
+
+  check('父体卡片提供一键开自动广告入口',
+        [...window.document.querySelectorAll('button')].some(b => b.textContent.includes('开自动广告')));
+  vm.toggleAcAuto(vm.acFilteredRows[0]);
+  const autoForm = vm.acAutoForm.rs175;
+  check('自动广告表单按父体初始化',
+        !!autoForm && autoForm.campaign_name.includes('rs175'), JSON.stringify(autoForm));
+  check('默认复用自动广告模块参数',
+        autoForm.daily_budget === 100 && autoForm.strategy === 'Fixed bid' &&
+        autoForm.bid_close === 25 && autoForm.campaign_site === 'amazonAll');
+  autoForm.campaign_name = 'rs175矮桌-自动-测试';
+  autoForm.daily_budget = 150;
+  autoForm.strategy = 'Dynamic bids - down only';
+  const beforeAuto = vm.acRows[0].campaigns.length;
+  window.confirm = () => true;
+  await vm.acCreateAuto(vm.acFilteredRows[0]);
+  await sleep(30);
+  check('一键开广告调用复用接口',
+        fetchBodies.some(x => x.url.endsWith('/api/ad-copy/create-auto-ad') &&
+          JSON.parse(x.body || '{}').parent_sku === 'rs175' &&
+          JSON.parse(x.body || '{}').campaign_name === 'rs175矮桌-自动-测试'));
+  check('创建成功后即时插入新广告',
+        vm.acRows[0].campaigns.length === beforeAuto + 1 &&
+        vm.acRows[0].campaigns.some(c => c.name === 'rs175矮桌-自动-测试' && c.just_created));
+  check('创建按钮恢复可用', vm.acAutoBusy.rs175 === false);
+  check('给出创建成功提示', String(vm.acAutoMsg.rs175 || '').includes('创建成功'));
+
+  // 只有暂停广告的父体：启用视角下等于「未开广告」，正好适合一键开新广告
+  vm.acState = 'enabled';
+  vm.acRows.push({
+    parent_sku: 'rs999', product_name: '只有暂停广告的商品', orders: 1, qty: 1,
+    campaign_count: 1, enabled_count: 0, paused_count: 1, archived_count: 0,
+    campaigns: [{ campaign_id: 'x1', name: 'rs999-暂停', state: 'paused',
+                  state_label: '已暂停', performance: {} }],
+  });
+  const pausedOnly = vm.acStateRows.find(r => r.parent_sku === 'rs999');
+  check('只有暂停广告的父体在启用视角下算未开',
+        !!pausedOnly && pausedOnly.tier === 'none',
+        JSON.stringify(pausedOnly && { tier: pausedOnly.tier, n: pausedOnly.campaigns.length }));
+  window.confirm = originalConfirm;
 
   console.log('\n' + '='.repeat(78));
   console.log(`结果：PASS ${OK}  FAIL ${FAIL}`);
