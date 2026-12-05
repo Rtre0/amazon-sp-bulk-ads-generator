@@ -1779,9 +1779,11 @@
           </span>
         </div>
         <p class="mt-2 text-[11px] text-slate-400 leading-5">
-          出单商品按父 SKU 聚合；每个父体下面列出赛狐当前读到的全部广告活动。默认读本地快照，不反复调用赛狐；
+          出单商品按父 SKU 聚合；每个父体下面列出赛狐当前读到的广告活动。广告状态默认只看「已开启」，
+          暂停 / 归档的直接筛掉（复制没有意义）；想核对全部时把状态切到「全部状态」。默认读本地快照，不反复调用赛狐；
           需要最新数据时点「同步赛狐状态」。复制时会重新核对原活动配置，新活动名自动加「_复制1」，
           重名则顺延「_复制2」「_复制3」。广告配置额外回溯 90 天读取，避免所选区间太短漏掉活动。
+          父体卡片上的「＋ 开自动广告」直接复用自动广告模块，可当场改名字、预算、竞价和竞价策略。
         </p>
       </section>
 
@@ -1792,15 +1794,25 @@
       <section v-if="acRows.length" class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div class="text-xs text-slate-500">
-            <strong class="text-slate-800">{{ acRows.length }}</strong> 个出单父体 ·
+            <strong class="text-slate-800">{{ acViewSummary.parents }}</strong> 个出单父体 ·
+            <strong class="text-slate-700">{{ acViewSummary.campaigns }}</strong> 个{{ acState === 'all' ? '' : acStateLabel }}广告 ·
             <strong class="text-violet-700">{{ acSelectedCampaigns.length }}</strong> 个广告已选 ·
             订单 {{ acSummary.orders || 0 }} 笔 · 销量 {{ acSummary.qty || 0 }} 件 ·
             取消 {{ acSummary.cancelled || 0 }} 笔 ·
-            优先放量 {{ (acSummary.tiers || {}).low || 0 }} ·
-            谨慎 {{ (acSummary.tiers || {}).mid || 0 }} ·
-            不建议 {{ (acSummary.tiers || {}).high || 0 }}
+            优先放量 {{ (acViewSummary.tiers || {}).low || 0 }} ·
+            谨慎 {{ (acViewSummary.tiers || {}).mid || 0 }} ·
+            不建议 {{ (acViewSummary.tiers || {}).high || 0 }}
+            <span v-if="acState !== 'all'" class="text-slate-400">（分级按当前状态广告条数重算）</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <select v-model="acState"
+                    class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    title="只看指定状态的广告：暂停 / 归档的广告复制没有意义，默认直接筛掉">
+              <option value="enabled">只看已开启</option>
+              <option value="paused">只看已暂停</option>
+              <option value="archived">只看已归档</option>
+              <option value="all">全部状态</option>
+            </select>
             <select v-model="acTier"
                     class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     title="按广告条数分级：优先复制广告少又出过单的父体">
@@ -1884,7 +1896,10 @@
                 <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">销量 {{ r.qty }}</span>
                 <span v-if="r.cancelled" class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">取消 {{ r.cancelled }}</span>
                 <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">{{ r.child_count }} 子体</span>
-                <span class="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200">{{ r.campaigns.length }} 个广告（开 {{ r.enabled_count || 0 }} / 停 {{ r.paused_count || 0 }}）</span>
+                <span class="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200"
+                      :title="`当前筛选下可见 ${r.campaigns.length} 条；该父体全部广告：开 ${r.enabled_count || 0} / 停 ${r.paused_count || 0}${r.archived_count ? ' / 归档 ' + r.archived_count : ''}`">
+                  {{ r.campaigns.length }} 个{{ acState === 'all' ? '' : acStateLabel }}广告（开 {{ r.enabled_count || 0 }} / 停 {{ r.paused_count || 0 }}{{ r.archived_count ? ' / 归档 ' + r.archived_count : '' }}）
+                </span>
                 <span v-if="r.ad_cost || r.ad_orders" class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200"
                       :title="`广告销售额 ¥${r.ad_sales || 0}`">
                   广告花费 ¥{{ r.ad_cost || 0 }} · 广告单 {{ r.ad_orders || 0 }}
@@ -1896,6 +1911,131 @@
                         class="px-2 py-0.5 rounded-md border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold">
                   {{ acExpanded[r.parent_sku] ? '收起广告' : `展开广告 (${r.campaigns.length})` }}
                 </button>
+                <button @click="toggleAcAuto(r)"
+                        class="px-2 py-0.5 rounded-md border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold"
+                        title="复用自动广告模块，给这个父体开一条新的自动广告">
+                  {{ acAutoOpen[r.parent_sku] ? '收起开广告' : '＋ 开自动广告' }}
+                </button>
+              </div>
+            </div>
+
+            <!-- 一键开自动广告（v2.24）：本质复用自动广告模块，只是参数在这里直接改 -->
+            <div v-if="acAutoOpen[r.parent_sku] && acAutoForm[r.parent_sku]"
+                 class="px-3 py-3 border-b border-emerald-100 bg-emerald-50/50">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="text-[11px] font-bold text-emerald-800">
+                  ＋ 一键开自动广告 · 复用自动广告模块：一个父体一个活动，挂该父体 {{ r.child_count }} 个子体，自动 4 组竞价
+                </div>
+                <div class="text-[10px] text-slate-400">创建后仍可到赛狐后台改预算 / 暂停；这里只是省掉跳页</div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
+                <div class="md:col-span-2">
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">广告活动名称</label>
+                  <input v-model="acAutoForm[r.parent_sku].campaign_name"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">日预算 (JPY)</label>
+                  <input type="number" min="1" v-model.number="acAutoForm[r.parent_sku].daily_budget"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">竞价策略</label>
+                  <select v-model="acAutoForm[r.parent_sku].strategy"
+                          class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <option value="Fixed bid">固定竞价</option>
+                    <option value="Dynamic bids - down only">仅降低</option>
+                    <option value="Dynamic bids - up and down">提高和降低</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-cols-5 gap-2 mt-2">
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">默认竞价</label>
+                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].default_bid"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">紧密</label>
+                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_close"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">广泛</label>
+                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_loose"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">同类</label>
+                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_substitutes"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">关联</label>
+                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_complements"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+              </div>
+              <div class="grid grid-cols-2 md:grid-cols-6 gap-2 mt-2">
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">站点</label>
+                  <select v-model="acAutoForm[r.parent_sku].campaign_site"
+                          class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <option value="amazonAll">亚马逊全站</option>
+                    <option value="amazonBusiness">亚马逊企业购</option>
+                    <option value="amazonHaul">亚马逊 Haul</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">顶部溢价 %</label>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_top_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">其余搜索 %</label>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_rest_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">商品页 %</label>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_product_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">企业购溢价 %</label>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_business_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonBusiness'"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">广告组合（可选）</label>
+                  <input v-model="acAutoForm[r.parent_sku].portfolio_id" placeholder="留空不写入"
+                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 mt-2.5">
+                <div class="text-[10px] text-slate-500">
+                  站点=企业购时只提交企业购溢价；Haul 不提交广告位。创建成功后新活动会立即出现在这个父体下面。
+                </div>
+                <div class="flex items-center gap-2">
+                  <button @click="toggleAcAuto(r)"
+                          class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs rounded-lg font-medium">
+                    取消
+                  </button>
+                  <button @click="acCreateAuto(r)" :disabled="acAutoBusy[r.parent_sku]"
+                          class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
+                    {{ acAutoBusy[r.parent_sku] ? '创建中…' : '创建自动广告' }}
+                  </button>
+                </div>
+              </div>
+              <div v-if="acAutoMsg[r.parent_sku]" class="mt-2 rounded-lg px-2.5 py-2 text-[11px] leading-5 break-all"
+                   :class="acAutoMsg[r.parent_sku].startsWith('创建失败')
+                     ? 'bg-rose-50 border border-rose-200 text-rose-700'
+                     : 'bg-emerald-50 border border-emerald-200 text-emerald-700'">
+                {{ acAutoMsg[r.parent_sku] }}
               </div>
             </div>
 
@@ -1972,15 +2112,22 @@
               广告已折叠 —— 点卡片右上角「展开广告 ({{ r.campaigns.length }})」查看每条广告的表现并选择复制。
             </div>
             <div v-else class="px-3 py-2.5 text-[11px] text-slate-400">
-              所选范围内没有读到这个父体的广告活动；可以拉长下单区间或检查赛狐账号。
+              <template v-if="acState !== 'all' && r.campaign_count">
+                这个父体没有「{{ acStateLabel }}」的广告；可把上方筛选切到「全部状态」查看。
+              </template>
+              <template v-else>
+                所选范围内没有读到这个父体的广告活动；可以拉长下单区间或检查赛狐账号。
+              </template>
             </div>
           </div>
           <div v-if="!acFilteredRows.length" class="py-8 text-center text-xs text-slate-400">没有符合筛选条件的父体</div>
         </div>
 
         <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 leading-5">
-          <strong class="text-slate-700">先挑广告少的父体</strong>：默认只看「1-3 条广告」且按广告条数少的排在前面；8 条以上的父体单独归类，通常没必要再复制，
-          避免左脚踩右脚把广告费堆起来。每条广告的表现取自投放报表（曝光 / 点击 / 花费 / 广告单 / ACOS），悬停 ACOS 还能看 CPC 和 ROAS。<br />
+          <strong class="text-slate-700">先挑广告少的父体</strong>：广告状态默认只看「已开启」，暂停 / 归档的广告复制没有意义会直接筛掉；
+          分级按当前状态下的广告条数重算，再按条数少的排在前面。8 条以上单独归类，通常没必要再复制，避免左脚踩右脚把广告费堆起来。<br />
+          <strong class="text-slate-700">一键开自动广告</strong>：父体卡片上的「＋ 开自动广告」直接复用自动广告模块——一个父体一个活动、挂该父体全部子体、自动 4 组竞价，
+          活动名 / 日预算 / 默认竞价 / 竞价策略 / 站点 / 广告位溢价都能当场改，不用再跳回自动广告页。<br />
           <strong class="text-slate-700">还原口径</strong>：赛狐没有「读取单活动完整配置」接口，复制内容由广告列表 + 广告商品 + 投放报表拼出。
           区间内零曝光的词不会出现在报表里，复制后可能缺词；配置提示会标出来。关键词与商品投放同时存在时会拆成两条活动，第二条名称带「_ASIN」。
         </div>
@@ -6162,6 +6309,8 @@
         const acSync = ref({});              // 本地快照：上次同步时间 / 是否过期 / 待核对条数
         const acWarnings = ref([]);
         const acFilter = ref('');
+        // 默认只看「已开启」：暂停 / 归档的广告复制没有意义，直接筛掉
+        const acState = ref('enabled');
         // 默认先看「1-3 条广告」的父体：这些最值得再复制一条放量
         const acTier = ref('low');
         const acSortMode = ref('ads');
@@ -6172,6 +6321,11 @@
         const acLastResult = ref(null);
         const acExpanded = ref({});          // {父SKU: true} 广告列表折叠状态
         const acRecentCreations = ref([]);   // 刚复制成功、等待后端刷新确认的广告
+        // 一键开自动广告（v2.24）：复用自动广告模块，参数按父体单独保存
+        const acAutoOpen = ref({});
+        const acAutoBusy = ref({});
+        const acAutoForm = ref({});
+        const acAutoMsg = ref({});
 
         const acCookieMismatch = computed(() => {
           if (!acShopId.value) return '';
@@ -6191,14 +6345,56 @@
         });
 
         const AC_TIER_ORDER = { none: 0, low: 1, mid: 2, high: 3 };
+        const AC_TIER_LABEL = {
+          none: '未开广告 · 优先新开',
+          low: '1-3 条 · 优先放量',
+          mid: '4-7 条 · 谨慎放量',
+          high: '8 条以上 · 不建议复制',
+        };
         const acTierClass = (tier) => ({
           none: 'bg-slate-100 text-slate-600 border-slate-200',
           low: 'bg-emerald-50 text-emerald-700 border-emerald-200',
           mid: 'bg-amber-50 text-amber-700 border-amber-200',
           high: 'bg-rose-50 text-rose-700 border-rose-200',
         }[tier] || 'bg-slate-100 text-slate-600 border-slate-200');
+
+        // 广告状态：just_created 是刚建出来的活动，按「已开启」看待
+        const acStateKeyOf = (c) => (c && c.just_created ? 'enabled' : String((c && c.state) || ''));
+        const acStateLabel = computed(() => ({
+          enabled: '已开启', paused: '已暂停', archived: '已归档', all: '全部',
+        }[acState.value] || '已开启'));
+        const acTierOf = (n) => (n <= 0 ? 'none' : n <= 3 ? 'low' : n <= 7 ? 'mid' : 'high');
+
+        // 状态筛选后重算分级：只看已开启时，暂停的广告不该把父体顶到「8 条以上」
+        const acStateRows = computed(() => acRows.value.map(r => {
+          const all = r.campaigns || [];
+          const list = acState.value === 'all'
+            ? all.slice()
+            : all.filter(c => acStateKeyOf(c) === acState.value);
+          const tier = acTierOf(list.length);
+          return {
+            ...r,
+            campaigns: list,
+            view_count: list.length,
+            tier,
+            tier_label: AC_TIER_LABEL[tier],
+            enabled_count: all.filter(c => acStateKeyOf(c) === 'enabled').length,
+            paused_count: all.filter(c => acStateKeyOf(c) === 'paused').length,
+            archived_count: all.filter(c => acStateKeyOf(c) === 'archived').length,
+          };
+        }));
+        const acViewSummary = computed(() => {
+          const rows = acStateRows.value;
+          const tiers = { none: 0, low: 0, mid: 0, high: 0 };
+          rows.forEach(r => { tiers[r.tier] = (tiers[r.tier] || 0) + 1; });
+          return {
+            parents: rows.length,
+            campaigns: rows.reduce((s, r) => s + r.campaigns.length, 0),
+            tiers,
+          };
+        });
         const acFilteredRows = computed(() => {
-          let rows = acRows.value;
+          let rows = acStateRows.value;
           if (acTier.value !== 'all') rows = rows.filter(r => r.tier === acTier.value);
           const kw = acFilter.value.trim().toLowerCase();
           if (kw) {
@@ -6216,15 +6412,16 @@
           return out;
         });
         const acCopyable = (c) => !c.copied && !c.just_created;
+        // 只统计「当前筛选下可见」的广告，避免全选把隐藏的暂停广告也带上
         const acSelectedCampaigns = computed(() => {
           const out = [];
-          acRows.value.forEach(r => (r.campaigns || []).forEach(c => {
+          acStateRows.value.forEach(r => (r.campaigns || []).forEach(c => {
             if (c.selected && acCopyable(c)) out.push({ parent_sku: r.parent_sku, campaign: c });
           }));
           return out;
         });
         const acAllSelected = computed(() => {
-          const total = acRows.value.reduce((s, r) =>
+          const total = acStateRows.value.reduce((s, r) =>
             s + (r.campaigns || []).filter(acCopyable).length, 0);
           return total > 0 && acSelectedCampaigns.value.length === total;
         });
@@ -6250,12 +6447,146 @@
         };
         const toggleAcAll = () => {
           const next = !acAllSelected.value;
-          acRows.value.forEach(r =>
+          acStateRows.value.forEach(r =>
             (r.campaigns || []).filter(acCopyable).forEach(c => { c.selected = next; }));
         };
         const acPreset = (days) => {
           acEnd.value = daysAgo(0);
           acStart.value = daysAgo(Math.max(1, Number(days) || 30) - 1);
+        };
+
+        /* ---- 一键开自动广告（v2.24）：复用自动广告模块的参数与创建链路 ---- */
+        const acAutoDefaults = (r) => {
+          const today = new Date();
+          const stamp = `${today.getFullYear()}${pad2(today.getMonth() + 1)}${pad2(today.getDate())}`;
+          const name = `${r.parent_sku}_${r.product_name || '商品'}_自动_${stamp}`;
+          return {
+            campaign_name: name,
+            daily_budget: 100,
+            strategy: 'Fixed bid',
+            default_bid: 25,
+            bid_close: 25,
+            bid_loose: 20,
+            bid_substitutes: 25,
+            bid_complements: 20,
+            campaign_site: 'amazonAll',
+            placement_top_pct: 0,
+            placement_rest_pct: 0,
+            placement_product_pct: 0,
+            placement_business_pct: 0,
+            portfolio_id: '',
+            include_targeting: true,
+            include_placement: true,
+          };
+        };
+        const toggleAcAuto = (r) => {
+          const key = r.parent_sku;
+          if (!acAutoForm.value[key]) {
+            acAutoForm.value = { ...acAutoForm.value, [key]: acAutoDefaults(r) };
+          }
+          acAutoOpen.value = { ...acAutoOpen.value, [key]: !acAutoOpen.value[key] };
+          if (acAutoOpen.value[key] && !acExpanded.value[key]) {
+            acExpanded.value = { ...acExpanded.value, [key]: true };
+          }
+        };
+        const acApplyAutoCreated = (r, res) => {
+          const stamp = Date.now();
+          const parent = acRows.value.find(x => String(x.parent_sku) === String(r.parent_sku));
+          if (!parent) return;
+          parent.campaigns = parent.campaigns || [];
+          parent.campaigns.push({
+            campaign_id: res.campaign_id || `auto_${stamp}`,
+            name: res.campaign_name || '',
+            state: 'enabled',
+            state_label: '刚刚创建',
+            serving_status: '',
+            serving_name: '',
+            targeting_type: 'auto',
+            campaign_type: 'auto',
+            strategy: res.strategy || 'manual',
+            daily_budget: String(res.daily_budget || 100),
+            default_bid: String(res.default_bid || 25),
+            portfolio_id: '',
+            campaign_site: res.campaign_site || 'amazonAll',
+            keywords: [],
+            targetings: [],
+            auto_bids: [1, 2, 3, 4],
+            products: [],
+            performance: { impressions: 0, clicks: 0, ad_cost: 0, ad_orders: 0,
+                           ad_sales: 0, ctr: 0, cpc: 0, acos: 0, roas: 0 },
+            config_note: '刚刚创建的自动广告，等待同步确认',
+            type_label: '自动',
+            keyword_count: 0,
+            targeting_count: 0,
+            auto_bid_count: 4,
+            product_count: res.product_count || parent.child_count || 0,
+            selected: false,
+            copied: false,
+            just_created: true,
+            pending_verify: true,
+          });
+          parent.campaign_count = parent.campaigns.length;
+          parent.enabled_count = parent.campaigns.filter(c => acStateKeyOf(c) === 'enabled').length;
+          parent.paused_count = parent.campaigns.filter(c => acStateKeyOf(c) === 'paused').length;
+          parent.archived_count = parent.campaigns.filter(c => acStateKeyOf(c) === 'archived').length;
+          acExpanded.value = { ...acExpanded.value, [parent.parent_sku]: true };
+        };
+        const acCreateAuto = async (r) => {
+          const key = r.parent_sku;
+          const form = acAutoForm.value[key];
+          if (!form || acAutoBusy.value[key]) return;
+          if (!acShopId.value) { showToast('请先选择店铺'); return; }
+          if (acCookieMismatch.value) {
+            acAutoMsg.value = { ...acAutoMsg.value, [key]: `创建失败：当前 Cookie 账号不含「${acCookieMismatch.value}」` };
+            return;
+          }
+          const ok = window.confirm(
+            `将为父体「${key}」创建一个自动广告活动：\n` +
+            `活动名：${form.campaign_name || '（自动生成）'}\n` +
+            `日预算：${form.daily_budget} JPY · 默认竞价：${form.default_bid} JPY\n\n` +
+            '挂该父体全部子体，自动 4 组竞价；创建后本地无法撤回。确定继续？'
+          );
+          if (!ok) return;
+          acAutoBusy.value = { ...acAutoBusy.value, [key]: true };
+          acAutoMsg.value = { ...acAutoMsg.value, [key]: '' };
+          try {
+            const res = await fetch('/api/ad-copy/create-auto-ad', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: acShopId.value,
+                parent_sku: key,
+                start_date: acStart.value,
+                end_date: acEnd.value,
+                ...form,
+              }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d));
+            if (d.success) {
+              acApplyAutoCreated(r, d);
+              acAutoMsg.value = {
+                ...acAutoMsg.value,
+                [key]: `创建成功：${d.campaign_name}（${d.product_count} 个子体）`
+                  + (d.local_saved ? '，已写入本地快照' : ''),
+              };
+              showToast(`已为 ${key} 创建自动广告`);
+            } else {
+              acAutoMsg.value = {
+                ...acAutoMsg.value,
+                [key]: '创建失败：' + ((d.errors || []).join('；') || '赛狐没有返回错误详情'),
+              };
+              showToast(`创建失败：${key}，原因见展开面板`);
+            }
+          } catch (e) {
+            acAutoMsg.value = {
+              ...acAutoMsg.value,
+              [key]: '创建失败：' + (e.message || '网络异常'),
+            };
+            showToast('创建自动广告失败');
+          } finally {
+            acAutoBusy.value = { ...acAutoBusy.value, [key]: false };
+          }
         };
 
         const AC_FAILURE_HINTS = [
@@ -7307,6 +7638,9 @@
           acCookieMismatch, acFilteredRows, acSelectedCampaigns, acAllSelected,
           acTierClass, acParentSelected, toggleAcParent, toggleAcAll, acPreset,
           acFriendlyReason, acCopyFailures, loadAdCopy, createAdCopies,
+          /* 出单复制广告 v2.24：状态筛选 + 一键开自动广告 */
+          acState, acStateLabel, acStateRows, acViewSummary,
+          acAutoOpen, acAutoBusy, acAutoForm, acAutoMsg, toggleAcAuto, acCreateAuto,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
