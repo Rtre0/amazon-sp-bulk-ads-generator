@@ -470,6 +470,39 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   check('只有暂停广告的父体在启用视角下算未开',
         !!pausedOnly && pausedOnly.tier === 'none',
         JSON.stringify(pausedOnly && { tier: pausedOnly.tier, n: pausedOnly.campaigns.length }));
+
+  // 批量创建：打开面板默认入队，取消勾选可移出
+  vm.acRows.push({
+    parent_sku: 'rs888', product_name: '批量测试商品', orders: 1, qty: 1,
+    child_count: 2, campaign_count: 0, enabled_count: 0, paused_count: 0, archived_count: 0,
+    campaigns: [],
+  });
+  const row888 = vm.acStateRows.find(r => r.parent_sku === 'rs888');
+  vm.toggleAcAuto(row888);
+  check('打开面板默认加入批量', vm.acAutoQueue.some(x => x.key === 'rs888'));
+  await sleep(30);
+  check('顶部出现批量开广告入口',
+        [...window.document.querySelectorAll('button')].some(b => b.textContent.includes('批量开广告')));
+  vm.toggleAcAutoQueue(row888);
+  check('取消勾选移出批量', !vm.acAutoQueue.some(x => x.key === 'rs888'));
+  vm.toggleAcAutoQueue(row888);
+  check('重新勾选回到批量', vm.acAutoQueue.some(x => x.key === 'rs888'));
+
+  const batchBefore = fetchBodies.filter(x => x.url.endsWith('/api/ad-copy/create-auto-ad')).length;
+  window.confirm = () => true;
+  await vm.acBatchCreateAuto();
+  await sleep(50);
+  const batchCalls = fetchBodies
+    .filter(x => x.url.endsWith('/api/ad-copy/create-auto-ad'))
+    .slice(batchBefore);
+  check('批量创建逐个提交',
+        batchCalls.length === 1 &&
+        JSON.parse(batchCalls[0].body || '{}').parent_sku === 'rs888',
+        JSON.stringify(batchCalls.map(x => JSON.parse(x.body || '{}').parent_sku)));
+  check('批量成功后移出队列', vm.acAutoQueue.length === 0);
+  check('批量结果给出汇总', String(vm.acAutoBatchMsg).includes('成功 1 条'),
+        String(vm.acAutoBatchMsg));
+  check('批量按钮恢复可用', vm.acAutoBatchBusy === false);
   window.confirm = originalConfirm;
 
   console.log('\n' + '='.repeat(78));

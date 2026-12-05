@@ -1840,7 +1840,25 @@
                     class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm">
               {{ acCopying ? '复制中…' : `⚡ 复制选中广告（${acSelectedCampaigns.length}）` }}
             </button>
+            <button v-if="acAutoQueue.length || acAutoBatchBusy"
+                    @click="acBatchCreateAuto"
+                    :disabled="acAutoBatchBusy || !!acCookieMismatch"
+                    class="px-3 py-1.5 bg-white border border-emerald-400 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold rounded-lg"
+                    title="按各父体面板里设置的参数，一次性创建全部待开的自动广告">
+              {{ acAutoBatchBusy
+                 ? `开广告中 ${acAutoBatchProgress.done}/${acAutoBatchProgress.total}`
+                 : `＋ 批量开广告（${acAutoQueue.length}）` }}
+            </button>
           </div>
+        </div>
+
+        <div v-if="acAutoBatchMsg"
+             class="mx-4 mt-3 rounded-lg border px-3 py-2.5 text-[11px] leading-5 whitespace-pre-line break-all"
+             :class="acAutoBatchMsg.includes('，失败')
+               ? 'border-rose-200 bg-rose-50 text-rose-800'
+               : 'border-emerald-200 bg-emerald-50 text-emerald-800'">
+          {{ acAutoBatchMsg }}
+          <button @click="acAutoBatchMsg = ''" class="ml-2 text-[10px] underline opacity-70">关闭</button>
         </div>
 
         <div v-if="acRecentCreations.length" class="mx-4 mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[11px] text-emerald-800 leading-5">
@@ -1959,11 +1977,19 @@
               </div>
 
               <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <button @click="toggleAcAutoAdvanced(r)"
-                        class="text-[11px] text-slate-500 hover:text-slate-700">
-                  {{ acAutoAdvanced[r.parent_sku] ? '▾' : '▸' }} 高级设置
-                  <span class="text-slate-400">站点 / 广告位溢价 / 广告组合</span>
-                </button>
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none"
+                         title="勾上后不用逐条点创建，改完参数到顶部点一次「批量开广告」即可">
+                    <input type="checkbox" :checked="acAutoInQueue(r)" @change="toggleAcAutoQueue(r)"
+                           class="accent-emerald-600 w-3.5 h-3.5" />
+                    加入批量创建
+                  </label>
+                  <button @click="toggleAcAutoAdvanced(r)"
+                          class="text-[11px] text-slate-500 hover:text-slate-700">
+                    {{ acAutoAdvanced[r.parent_sku] ? '▾' : '▸' }} 高级设置
+                    <span class="text-slate-400">站点 / 广告位溢价 / 广告组合</span>
+                  </button>
+                </div>
                 <div class="flex items-center gap-2">
                   <button @click="toggleAcAuto(r)"
                           class="h-8 px-3 bg-white border border-slate-300 hover:bg-slate-100 text-slate-600 text-xs rounded-md font-medium">
@@ -6320,6 +6346,11 @@
         const acAutoBusy = ref({});
         const acAutoForm = ref({});
         const acAutoMsg = ref({});
+        // 批量创建：打开面板即默认入队，可手动取消；顶部一次提交全部
+        const acAutoQueued = ref({});
+        const acAutoBatchBusy = ref(false);
+        const acAutoBatchProgress = ref({ done: 0, total: 0 });
+        const acAutoBatchMsg = ref('');
 
         const acCookieMismatch = computed(() => {
           if (!acShopId.value) return '';
@@ -6476,12 +6507,27 @@
           const key = r.parent_sku;
           acAutoAdvanced.value = { ...acAutoAdvanced.value, [key]: !acAutoAdvanced.value[key] };
         };
+        // 已设置参数、等待批量创建的父体
+        const acAutoQueue = computed(() =>
+          Object.keys(acAutoQueued.value)
+            .filter(k => acAutoQueued.value[k] && acAutoForm.value[k])
+            .map(k => ({ key: k, form: acAutoForm.value[k] }))
+        );
+        const acAutoInQueue = (r) => !!acAutoQueued.value[r.parent_sku];
+        const toggleAcAutoQueue = (r) => {
+          const key = r.parent_sku;
+          acAutoQueued.value = { ...acAutoQueued.value, [key]: !acAutoQueued.value[key] };
+        };
         const toggleAcAuto = (r) => {
           const key = r.parent_sku;
           if (!acAutoForm.value[key]) {
             acAutoForm.value = { ...acAutoForm.value, [key]: acAutoDefaults(r) };
           }
           acAutoOpen.value = { ...acAutoOpen.value, [key]: !acAutoOpen.value[key] };
+          // 第一次打开面板就默认加入批量，用户只要改参数，不用再逐个点创建
+          if (acAutoOpen.value[key] && acAutoQueued.value[key] === undefined) {
+            acAutoQueued.value = { ...acAutoQueued.value, [key]: true };
+          }
           if (acAutoOpen.value[key] && !acExpanded.value[key]) {
             acExpanded.value = { ...acExpanded.value, [key]: true };
           }
@@ -6528,6 +6574,50 @@
           parent.archived_count = parent.campaigns.filter(c => acStateKeyOf(c) === 'archived').length;
           acExpanded.value = { ...acExpanded.value, [parent.parent_sku]: true };
         };
+        // 真正提交一次创建：单条和批量共用，不含确认框
+        const acSubmitAuto = async (r) => {
+          const key = r.parent_sku;
+          const form = acAutoForm.value[key];
+          if (!form) return { success: false, error: '缺少参数' };
+          acAutoBusy.value = { ...acAutoBusy.value, [key]: true };
+          acAutoMsg.value = { ...acAutoMsg.value, [key]: '' };
+          try {
+            const res = await fetch('/api/ad-copy/create-auto-ad', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: acShopId.value,
+                parent_sku: key,
+                start_date: acStart.value,
+                end_date: acEnd.value,
+                ...form,
+              }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d));
+            }
+            if (d.success) {
+              acApplyAutoCreated(r, d);
+              acAutoMsg.value = {
+                ...acAutoMsg.value,
+                [key]: `创建成功：${d.campaign_name}（${d.product_count} 个子体）`
+                  + (d.local_saved ? '，已写入本地快照' : ''),
+              };
+              return { success: true, data: d };
+            }
+            const err = (d.errors || []).join('；') || '赛狐没有返回错误详情';
+            acAutoMsg.value = { ...acAutoMsg.value, [key]: '创建失败：' + err };
+            return { success: false, error: err, data: d };
+          } catch (e) {
+            const err = e.message || '网络异常';
+            acAutoMsg.value = { ...acAutoMsg.value, [key]: '创建失败：' + err };
+            return { success: false, error: err };
+          } finally {
+            acAutoBusy.value = { ...acAutoBusy.value, [key]: false };
+          }
+        };
+
         const acCreateAuto = async (r) => {
           const key = r.parent_sku;
           const form = acAutoForm.value[key];
@@ -6544,47 +6634,59 @@
             '挂该父体全部子体，自动 4 组竞价；创建后本地无法撤回。确定继续？'
           );
           if (!ok) return;
-          acAutoBusy.value = { ...acAutoBusy.value, [key]: true };
-          acAutoMsg.value = { ...acAutoMsg.value, [key]: '' };
-          try {
-            const res = await fetch('/api/ad-copy/create-auto-ad', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                shop_id: acShopId.value,
-                parent_sku: key,
-                start_date: acStart.value,
-                end_date: acEnd.value,
-                ...form,
-              }),
-            });
-            const d = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d));
-            if (d.success) {
-              acApplyAutoCreated(r, d);
-              acAutoMsg.value = {
-                ...acAutoMsg.value,
-                [key]: `创建成功：${d.campaign_name}（${d.product_count} 个子体）`
-                  + (d.local_saved ? '，已写入本地快照' : ''),
-              };
-              showToast(`已为 ${key} 创建自动广告`);
-            } else {
-              acAutoMsg.value = {
-                ...acAutoMsg.value,
-                [key]: '创建失败：' + ((d.errors || []).join('；') || '赛狐没有返回错误详情'),
-              };
-              showToast(`创建失败：${key}，原因见展开面板`);
-            }
-          } catch (e) {
-            acAutoMsg.value = {
-              ...acAutoMsg.value,
-              [key]: '创建失败：' + (e.message || '网络异常'),
-            };
-            showToast('创建自动广告失败');
-          } finally {
-            acAutoBusy.value = { ...acAutoBusy.value, [key]: false };
+          const out = await acSubmitAuto(r);
+          if (out.success) {
+            acAutoQueued.value = { ...acAutoQueued.value, [key]: false };
+            showToast(`已为 ${key} 创建自动广告`);
+          } else {
+            showToast(`创建失败：${key}，原因见展开面板`);
           }
         };
+
+        // 批量创建：按队列顺序逐个提交，失败不中断，最后汇总
+        const acBatchCreateAuto = async () => {
+          const queue = acAutoQueue.value;
+          if (!queue.length || acAutoBatchBusy.value) return;
+          if (!acShopId.value) { showToast('请先选择店铺'); return; }
+          if (acCookieMismatch.value) {
+            showToast('当前 Cookie 不是这家店的，无法创建');
+            return;
+          }
+          const lines = queue.map(({ key, form }, i) =>
+            `${i + 1}. ${key} · 预算 ${form.daily_budget} · 竞价 ${form.default_bid}`);
+          if (!window.confirm(
+            `将按当前设置创建 ${queue.length} 条自动广告：\n\n${lines.join('\n')}\n\n` +
+            '每条都会挂该父体全部子体；创建后本地无法撤回。确定继续？')) return;
+
+          acAutoBatchBusy.value = true;
+          acAutoBatchProgress.value = { done: 0, total: queue.length };
+          acAutoBatchMsg.value = '';
+          const okList = [];
+          const failList = [];
+          for (let i = 0; i < queue.length; i += 1) {
+            const { key } = queue[i];
+            const row = acStateRows.value.find(x => String(x.parent_sku) === String(key))
+              || { parent_sku: key };
+            const out = await acSubmitAuto(row);
+            if (out.success) {
+              okList.push(key);
+              acAutoQueued.value = { ...acAutoQueued.value, [key]: false };
+              // 成功的面板收起，列表更清爽；失败的保留面板显示原因
+              acAutoOpen.value = { ...acAutoOpen.value, [key]: false };
+            } else {
+              failList.push(`${key}：${out.error}`);
+            }
+            acAutoBatchProgress.value = { done: i + 1, total: queue.length };
+          }
+          acAutoBatchBusy.value = false;
+          acAutoBatchMsg.value = failList.length
+            ? `批量创建完成：成功 ${okList.length} 条，失败 ${failList.length} 条\n${failList.join('\n')}`
+            : `批量创建完成：成功 ${okList.length} 条`;
+          showToast(failList.length
+            ? `批量完成：成功 ${okList.length}，失败 ${failList.length}`
+            : `批量创建完成：${okList.length} 条`);
+        };
+
 
         const AC_FAILURE_HINTS = [
           [/没有店铺访问权限|360000/i, '当前 Cookie 账号不含这家店，赛狐拒绝访问。请到「同步与 Cookie 设置」切换到包含该店铺的账号。'],
@@ -7639,6 +7741,8 @@
           acState, acStateLabel, acStateRows, acViewSummary,
           acAutoOpen, acAutoBusy, acAutoForm, acAutoMsg, toggleAcAuto, acCreateAuto,
           acAutoAdvanced, toggleAcAutoAdvanced,
+          acAutoQueue, acAutoInQueue, toggleAcAutoQueue, acBatchCreateAuto,
+          acAutoBatchBusy, acAutoBatchProgress, acAutoBatchMsg,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
