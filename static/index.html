@@ -1921,117 +1921,111 @@
 
             <!-- 一键开自动广告（v2.24）：本质复用自动广告模块，只是参数在这里直接改 -->
             <div v-if="acAutoOpen[r.parent_sku] && acAutoForm[r.parent_sku]"
-                 class="px-3 py-3 border-b border-emerald-100 bg-emerald-50/50">
-              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <div class="text-[11px] font-bold text-emerald-800">
-                  ＋ 一键开自动广告 · 复用自动广告模块：一个父体一个活动，挂该父体 {{ r.child_count }} 个子体，自动 4 组竞价
+                 class="px-3 py-3 border-b border-slate-200 bg-slate-50">
+              <div class="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                <div class="text-[11px] font-semibold text-slate-700">
+                  给 <span class="text-emerald-700">{{ r.parent_sku }}</span> 开自动广告
+                  <span class="ml-1.5 font-normal text-slate-400">挂 {{ r.child_count }} 个子体 · 4 组竞价跟随默认竞价</span>
                 </div>
-                <div class="text-[10px] text-slate-400">创建后仍可到赛狐后台改预算 / 暂停；这里只是省掉跳页</div>
+                <button @click="toggleAcAuto(r)"
+                        class="text-[11px] text-slate-400 hover:text-slate-600">收起</button>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
-                <div class="md:col-span-2">
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">广告活动名称</label>
+
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-2">
+                <label class="lg:col-span-6 flex items-center gap-2">
+                  <span class="w-12 shrink-0 text-[11px] text-slate-500">活动名</span>
                   <input v-model="acAutoForm[r.parent_sku].campaign_name"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">日预算 (JPY)</label>
+                         class="h-8 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
+                <label class="lg:col-span-2 flex items-center gap-2">
+                  <span class="w-12 shrink-0 text-[11px] text-slate-500">日预算</span>
                   <input type="number" min="1" v-model.number="acAutoForm[r.parent_sku].daily_budget"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">竞价策略</label>
+                         class="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-center tabular-nums text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
+                <label class="lg:col-span-2 flex items-center gap-2">
+                  <span class="w-12 shrink-0 text-[11px] text-slate-500">竞价策略</span>
                   <select v-model="acAutoForm[r.parent_sku].strategy"
-                          class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    <option value="Fixed bid">固定竞价</option>
+                          class="h-8 w-full rounded-md border border-slate-300 bg-white px-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500">
                     <option value="Dynamic bids - down only">仅降低</option>
+                    <option value="Fixed bid">固定竞价</option>
                     <option value="Dynamic bids - up and down">提高和降低</option>
                   </select>
-                </div>
-              </div>
-              <div class="grid grid-cols-5 gap-2 mt-2">
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">默认竞价</label>
+                </label>
+                <label class="lg:col-span-2 flex items-center gap-2">
+                  <span class="w-12 shrink-0 text-[11px] text-slate-500">默认竞价</span>
                   <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].default_bid"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">紧密</label>
-                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_close"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">广泛</label>
-                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_loose"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">同类</label>
-                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_substitutes"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">关联</label>
-                  <input type="number" min="0" v-model.number="acAutoForm[r.parent_sku].bid_complements"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
+                         class="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-center tabular-nums text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
               </div>
-              <div class="grid grid-cols-2 md:grid-cols-6 gap-2 mt-2">
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">站点</label>
-                  <select v-model="acAutoForm[r.parent_sku].campaign_site"
-                          class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    <option value="amazonAll">亚马逊全站</option>
-                    <option value="amazonBusiness">亚马逊企业购</option>
-                    <option value="amazonHaul">亚马逊 Haul</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">顶部溢价 %</label>
-                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_top_pct"
-                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">其余搜索 %</label>
-                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_rest_pct"
-                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">商品页 %</label>
-                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_product_pct"
-                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">企业购溢价 %</label>
-                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_business_pct"
-                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonBusiness'"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-center disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-                <div>
-                  <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">广告组合（可选）</label>
-                  <input v-model="acAutoForm[r.parent_sku].portfolio_id" placeholder="留空不写入"
-                         class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-                </div>
-              </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 mt-2.5">
-                <div class="text-[10px] text-slate-500">
-                  站点=企业购时只提交企业购溢价；Haul 不提交广告位。创建成功后新活动会立即出现在这个父体下面。
-                </div>
+
+              <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <button @click="toggleAcAutoAdvanced(r)"
+                        class="text-[11px] text-slate-500 hover:text-slate-700">
+                  {{ acAutoAdvanced[r.parent_sku] ? '▾' : '▸' }} 高级设置
+                  <span class="text-slate-400">站点 / 广告位溢价 / 广告组合</span>
+                </button>
                 <div class="flex items-center gap-2">
                   <button @click="toggleAcAuto(r)"
-                          class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs rounded-lg font-medium">
+                          class="h-8 px-3 bg-white border border-slate-300 hover:bg-slate-100 text-slate-600 text-xs rounded-md font-medium">
                     取消
                   </button>
                   <button @click="acCreateAuto(r)" :disabled="acAutoBusy[r.parent_sku]"
-                          class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
+                          class="h-8 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-md shadow-sm">
                     {{ acAutoBusy[r.parent_sku] ? '创建中…' : '创建自动广告' }}
                   </button>
                 </div>
               </div>
-              <div v-if="acAutoMsg[r.parent_sku]" class="mt-2 rounded-lg px-2.5 py-2 text-[11px] leading-5 break-all"
+
+              <div v-if="acAutoAdvanced[r.parent_sku]"
+                   class="mt-2 grid grid-cols-1 lg:grid-cols-3 gap-x-4 gap-y-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                <label class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-slate-500">站点</span>
+                  <select v-model="acAutoForm[r.parent_sku].campaign_site"
+                          class="h-7 w-full rounded-md border border-slate-300 bg-white px-1.5 text-[11px] text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                    <option value="amazonAll">亚马逊全站</option>
+                    <option value="amazonBusiness">亚马逊企业购</option>
+                    <option value="amazonHaul">亚马逊 Haul</option>
+                  </select>
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-slate-500">顶部溢价</span>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_top_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
+                         placeholder="0"
+                         class="h-7 w-full rounded-md border border-slate-300 bg-white px-2 text-[11px] text-center tabular-nums text-slate-700 disabled:bg-slate-100 disabled:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-slate-500">其余搜索</span>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_rest_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
+                         placeholder="0"
+                         class="h-7 w-full rounded-md border border-slate-300 bg-white px-2 text-[11px] text-center tabular-nums text-slate-700 disabled:bg-slate-100 disabled:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-slate-500">商品页</span>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_product_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonAll'"
+                         placeholder="0"
+                         class="h-7 w-full rounded-md border border-slate-300 bg-white px-2 text-[11px] text-center tabular-nums text-slate-700 disabled:bg-slate-100 disabled:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-slate-500">企业购</span>
+                  <input type="number" min="0" max="900" v-model.number="acAutoForm[r.parent_sku].placement_business_pct"
+                         :disabled="acAutoForm[r.parent_sku].campaign_site !== 'amazonBusiness'"
+                         placeholder="0"
+                         class="h-7 w-full rounded-md border border-slate-300 bg-white px-2 text-[11px] text-center tabular-nums text-slate-700 disabled:bg-slate-100 disabled:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-slate-500">广告组合</span>
+                  <input v-model="acAutoForm[r.parent_sku].portfolio_id" placeholder="留空不写入"
+                         class="h-7 w-full rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </label>
+                <div class="lg:col-span-3 text-[10px] text-slate-400">
+                  溢价填 0 表示不加成；站点=企业购时只提交企业购溢价，Haul 不提交广告位。
+                </div>
+              </div>
+
+              <div v-if="acAutoMsg[r.parent_sku]" class="mt-2 rounded-md px-2.5 py-2 text-[11px] leading-5 break-all"
                    :class="acAutoMsg[r.parent_sku].startsWith('创建失败')
                      ? 'bg-rose-50 border border-rose-200 text-rose-700'
                      : 'bg-emerald-50 border border-emerald-200 text-emerald-700'">
@@ -6463,21 +6457,24 @@
           return {
             campaign_name: name,
             daily_budget: 100,
-            strategy: 'Fixed bid',
+            // 默认「仅降低」：出单商品放量更稳，不想跑飞
+            strategy: 'Dynamic bids - down only',
             default_bid: 25,
-            bid_close: 25,
-            bid_loose: 20,
-            bid_substitutes: 25,
-            bid_complements: 20,
+            // 4 组竞价跟随默认竞价，不在页面上单独填
+            include_targeting: false,
             campaign_site: 'amazonAll',
             placement_top_pct: 0,
             placement_rest_pct: 0,
             placement_product_pct: 0,
             placement_business_pct: 0,
             portfolio_id: '',
-            include_targeting: true,
             include_placement: true,
           };
+        };
+        const acAutoAdvanced = ref({});
+        const toggleAcAutoAdvanced = (r) => {
+          const key = r.parent_sku;
+          acAutoAdvanced.value = { ...acAutoAdvanced.value, [key]: !acAutoAdvanced.value[key] };
         };
         const toggleAcAuto = (r) => {
           const key = r.parent_sku;
@@ -7641,6 +7638,7 @@
           /* 出单复制广告 v2.24：状态筛选 + 一键开自动广告 */
           acState, acStateLabel, acStateRows, acViewSummary,
           acAutoOpen, acAutoBusy, acAutoForm, acAutoMsg, toggleAcAuto, acCreateAuto,
+          acAutoAdvanced, toggleAcAutoAdvanced,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
