@@ -361,6 +361,15 @@ check("无店铺直接 404",
 check("复制未选活动直接 400",
       http_status(f"{API}/api/ad-copy/copy",
                   {"shop_id": "__not_exist__", "campaign_ids": []}) == 400)
+check("一键开广告缺店铺直接 400",
+      http_status(f"{API}/api/ad-copy/create-auto-ad",
+                  {"shop_id": "", "parent_sku": "rs175"}) == 400)
+check("一键开广告缺父 SKU 直接 400",
+      http_status(f"{API}/api/ad-copy/create-auto-ad",
+                  {"shop_id": "__not_exist__", "parent_sku": ""}) == 400)
+check("一键开广告店铺不存在直接 404",
+      http_status(f"{API}/api/ad-copy/create-auto-ad",
+                  {"shop_id": "__not_exist__", "parent_sku": "rs175"}) == 404)
 
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
