@@ -436,8 +436,11 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   check('自动广告表单按父体初始化',
         !!autoForm && autoForm.campaign_name.includes('rs175'), JSON.stringify(autoForm));
   check('默认复用自动广告模块参数',
-        autoForm.daily_budget === 100 && autoForm.strategy === 'Fixed bid' &&
-        autoForm.bid_close === 25 && autoForm.campaign_site === 'amazonAll');
+        autoForm.daily_budget === 100 && autoForm.strategy === 'Dynamic bids - down only' &&
+        autoForm.default_bid === 25 && autoForm.campaign_site === 'amazonAll',
+        JSON.stringify(autoForm));
+  check('默认只填默认竞价，4 组竞价跟随', autoForm.include_targeting === false);
+  check('高级设置默认收起', !vm.acAutoAdvanced.rs175);
   autoForm.campaign_name = 'rs175矮桌-自动-测试';
   autoForm.daily_budget = 150;
   autoForm.strategy = 'Dynamic bids - down only';
