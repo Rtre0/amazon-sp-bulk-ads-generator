@@ -7,189 +7,58 @@
   <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzI1NjNlYiIvPjx0ZXh0IHg9IjE2IiB5PSIyMyIgZm9udC1zaXplPSIxNyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZmZmZiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtd2VpZ2h0PSJib2xkIj5BPC90ZXh0Pjwvc3ZnPg==" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-  <style>
-    /* ===================================================================
-       视觉基调：参考 Apple 官网的克制风格
-       —— 中性灰白、细边框、大留白、单一蓝色强调色，不做花哨特效。
-       只覆盖观感，不改任何布局结构与功能。
-       =================================================================== */
-    :root {
-      --ap-bg: #f5f5f7;
-      --ap-text: #1d1d1f;
-      --ap-text-2: #424245;
-      --ap-muted: #6e6e73;
-      --ap-line: #e8e8ed;
-      --ap-line-2: #d2d2d7;
-      --ap-blue: #0071e3;
-      --ap-blue-h: #0077ed;
-      --ap-radius: 18px;
-    }
-
-    html { -webkit-text-size-adjust: 100%; }
-
-    body {
-      background: var(--ap-bg);
-      color: var(--ap-text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-                   "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      letter-spacing: -0.011em;
-      font-size: 14px;
-    }
-
-    h1, h2, h3 { letter-spacing: -0.022em; }
-    input, select, button, textarea { font-family: inherit; letter-spacing: inherit; }
-
-    /* —— 中性色统一到苹果灰阶 —— */
-    .bg-slate-50  { background-color: #fafafa !important; }
-    .bg-slate-100 { background-color: var(--ap-bg) !important; }
-    .bg-slate-700 { background-color: var(--ap-text) !important; }
-    .text-slate-900, .text-slate-800, .text-slate-700 { color: var(--ap-text) !important; }
-    .text-slate-600 { color: var(--ap-text-2) !important; }
-    .text-slate-500, .text-slate-400 { color: var(--ap-muted) !important; }
-    .border-slate-100, .border-slate-200 { border-color: var(--ap-line) !important; }
-    .border-slate-300 { border-color: var(--ap-line-2) !important; }
-    .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: var(--ap-line) !important; }
-
-    /* —— 强调色 —— */
-    .bg-blue-600 { background-color: var(--ap-blue) !important; }
-    .hover\:bg-blue-700:hover { background-color: var(--ap-blue-h) !important; }
-    .text-blue-600, .text-blue-700, .text-blue-800 { color: var(--ap-blue) !important; }
-    .bg-blue-50 { background-color: #f2f7ff !important; }
-    .border-blue-300, .border-blue-400 { border-color: rgba(0, 113, 227, .45) !important; }
-
-    /* —— 圆角与投影 —— */
-    .rounded-xl { border-radius: var(--ap-radius) !important; }
-    .rounded-lg { border-radius: 12px !important; }
-    .rounded-md, .rounded { border-radius: 9px !important; }
-    .shadow-sm { box-shadow: 0 1px 2px rgba(0, 0, 0, .04) !important; }
-
-    /* 卡片：白底 + 极轻投影，去掉厚重描边感 */
-    header.bg-white, nav.bg-white, section.bg-white {
-      box-shadow: 0 1px 1px rgba(0, 0, 0, .03), 0 10px 30px -18px rgba(0, 0, 0, .18);
-      border-color: var(--ap-line) !important;
-    }
-
-    /* —— 顶部标题 —— */
-    header h1 { font-size: 21px; font-weight: 600; letter-spacing: -0.03em; }
-    header h1 > span:first-child { display: none; }   /* 去掉旧的蓝色小竖条 */
-
-    /* —— 按钮 —— */
-    button { transition: background-color .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease; }
-    button:not(:disabled) { cursor: pointer; }
-    button:focus-visible { outline: none; box-shadow: 0 0 0 4px rgba(0, 113, 227, .22) !important; }
-
-    /* 顶部 Tab 用胶囊形，和苹果导航一致 */
-    nav button { border-radius: 980px !important; }
-
-    /* —— 表单 —— */
-    input:not([type=checkbox]):not([type=radio]), select {
-      border-radius: 10px !important;
-      background-color: #fff;
-      transition: border-color .16s ease, box-shadow .16s ease;
-    }
-    input:not([type=checkbox]):not([type=radio]):focus, select:focus {
-      outline: none !important;
-      border-color: var(--ap-blue) !important;
-      box-shadow: 0 0 0 4px rgba(0, 113, 227, .16) !important;
-    }
-
-    /* 主按钮统一成同一个蓝，避免绿 / 靛 / 橙混用 */
-    .bg-emerald-600 { background-color: var(--ap-blue) !important; }
-    .hover\:bg-emerald-700:hover { background-color: var(--ap-blue-h) !important; }
-    .bg-indigo-600 { background-color: var(--ap-blue) !important; }
-    .hover\:bg-indigo-700:hover { background-color: var(--ap-blue-h) !important; }
-    .bg-amber-500 { background-color: var(--ap-blue) !important; }
-    .hover\:bg-amber-600:hover { background-color: var(--ap-blue-h) !important; }
-
-    /* 顶部工具链接：去掉下划线，hover 变蓝（更接近苹果的文字按钮） */
-    header .underline { text-decoration: none !important; }
-    header .underline:hover { color: var(--ap-blue) !important; }
-
-    /* 顶部词库条：更轻的底 */
-    header .bg-slate-100 {
-      background: #f5f5f7 !important;
-      border-color: var(--ap-line) !important;
-      border-radius: 12px !important;
-    }
-
-    /* 卡片标题 */
-    section h2 {
-      font-size: 15px !important;
-      font-weight: 600 !important;
-      letter-spacing: -0.015em;
-    }
-
-    /* —— 表格 —— */
-    thead th {
-      font-weight: 600 !important;
-      color: var(--ap-muted) !important;
-      background: #fbfbfd !important;
-      border-bottom: 1px solid var(--ap-line) !important;
-    }
-    tbody tr:hover { background: #fbfbfd; }
-    tbody td { border-bottom: 1px solid #f2f2f5; }
-
-    /* —— 滚动条 —— */
-    ::-webkit-scrollbar { width: 10px; height: 10px; }
-    ::-webkit-scrollbar-thumb {
-      background: #d6d6db; border-radius: 8px;
-      border: 2px solid transparent; background-clip: content-box;
-    }
-    ::-webkit-scrollbar-thumb:hover { background: #bcbcc2; background-clip: content-box; }
-    ::-webkit-scrollbar-track { background: transparent; }
-
-    [v-cloak] { display: none; }
-    .fade-enter-active, .fade-leave-active { transition: opacity .2s ease; }
-    .fade-enter-from, .fade-leave-to { opacity: 0; }
-  </style>
+  <link rel="stylesheet" href="/static/css/global.css">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen antialiased">
   <!-- 财务核算有 18 列，1440 装不下会横向滚动，切到该页时单独放宽 -->
   <div id="app" v-cloak class="mx-auto px-5 py-6"
        :class="activeTab === 'finance' ? 'max-w-[1800px]' : 'max-w-[1440px]'">
 
-    <!-- ================= 顶部导航 ================= -->
-    <header class="mb-4 flex flex-wrap gap-4 justify-between items-center bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-      <div>
-        <h1 class="text-xl font-bold text-slate-900 flex items-center gap-2.5">
-          <span class="w-2.5 h-6 bg-blue-600 rounded-sm"></span>
-          亚马逊 SP 广告批量生成工作台
-        </h1>
+    <!-- ================= 顶部工具栏（毛玻璃，滚动时固定） ================= -->
+    <header class="app-toolbar mb-3 flex flex-wrap gap-x-4 gap-y-2 justify-between items-center px-4 py-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <h1 class="text-[15px] font-semibold text-slate-900 truncate">亚马逊 SP 广告工作台</h1>
       </div>
 
-      <div class="flex items-end gap-3 flex-wrap">
-        <!-- Cookie 状态徽章 -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <!-- Cookie 状态：图标 + 文字双通道，不靠颜色单独传达 -->
         <button @click="activeTab = 'sync'"
-                :class="['flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-semibold mb-0.5 transition-colors',
+                :class="['flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-xs font-medium transition-colors',
                          cookieStatus.valid ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
                                             : 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100']"
                 title="点击前往「同步与 Cookie 设置」">
-          <span :class="['w-2 h-2 rounded-full', cookieStatus.valid ? 'bg-emerald-500' : 'bg-rose-500']"></span>
+          <svg v-if="cookieStatus.valid" width="12" height="12" viewBox="0 0 13 13" fill="none"
+               stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <circle cx="6.5" cy="6.5" r="4.9"></circle><path d="M4.2 6.7l1.7 1.7 3-3.4"></path>
+          </svg>
+          <svg v-else width="12" height="12" viewBox="0 0 13 13" fill="none"
+               stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <circle cx="6.5" cy="6.5" r="4.9"></circle><path d="M6.5 3.9v3.2M6.5 9.1v.1"></path>
+          </svg>
           {{ cookieStatus.valid
               ? `Cookie 有效 (${cookieStatus.cookie_count})${cookieStatus.account_count > 1 ? ' · ' + cookieStatus.account_count + ' 账号' : ''}`
               : 'Cookie 未配置' }}
         </button>
 
         <!-- 本地纯净名词词库：条目数 / 一键导入 / 管理 -->
-        <div class="flex items-center gap-2.5 bg-slate-100 px-3 py-2 rounded-lg border border-slate-200 mb-0.5">
+        <div class="flex items-center gap-2 h-7 bg-slate-100 px-2.5 rounded-lg border border-slate-200">
           <span class="text-xs text-slate-600 whitespace-nowrap">
             本地词库 <strong class="text-blue-700">{{ dictStats.count }}</strong> 个
           </span>
           <input type="file" ref="dictInput" @change="importDict" class="hidden" accept=".json" />
           <button @click="$refs.dictInput.click()"
-                  class="text-xs text-blue-600 hover:text-blue-800 font-semibold underline whitespace-nowrap"
+                  class="text-xs text-blue-600 hover:text-blue-800 font-medium underline whitespace-nowrap"
                   title="上传 AI 清洗后的纯净中日对照 JSON 文件">
             导入对照表 JSON
           </button>
           <button @click="refreshNameMatching" :disabled="!shopList.length || refreshingNames"
-                  class="text-xs text-emerald-700 hover:text-emerald-900 font-semibold underline whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
+                  class="text-xs text-emerald-700 hover:text-emerald-900 font-medium underline whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
                   :title="shopList.length ? '用当前最新词库重新匹配全部已加载商品的原始日文标题（无需重新加载数据）' : '请先加载商品数据'">
             {{ refreshingNames ? '刷新中…' : '刷新品名匹配' }}
           </button>
+          <span class="w-px h-3.5 bg-slate-300"></span>
           <button @click="openDict"
-                  class="text-xs text-slate-500 hover:text-slate-800 whitespace-nowrap border-l border-slate-300 pl-2.5"
+                  class="text-xs text-slate-500 hover:text-slate-800 whitespace-nowrap"
                   title="查看 / 编辑本地词库 data/ja_zh_dict.json">
             管理
           </button>
@@ -198,44 +67,812 @@
       </div>
     </header>
 
-    <!-- ================= Tab 导航 ================= -->
-    <nav class="mb-5 flex flex-wrap gap-2 bg-white p-2 rounded-xl border border-slate-200 shadow-sm">
-      <button @click="activeTab = 'auto'"
-              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
-                       activeTab === 'auto' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
-        🎯 自动广告工作台
-      </button>
-      <button @click="switchTab('manual')"
-              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
-                       activeTab === 'manual' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
-        🔍 手动广告 · 搜索词拓词
-      </button>
-      <button @click="switchTab('adCopy')"
-              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
-                       activeTab === 'adCopy' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
-        📋 出单复制广告
-      </button>
-      <button @click="switchTab('daily')"
-              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
-                       activeTab === 'daily' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
-        📊 店铺日报
-      </button>
-      <button @click="switchTab('finance')"
-              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
-                       activeTab === 'finance' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
-        💰 财务核算
-      </button>
-      <button @click="switchTab('sync')"
-              :class="['px-4 py-2 rounded-lg text-sm font-semibold transition-colors',
-                       activeTab === 'sync' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100']">
-        ⚙️ 同步与 Cookie 设置
-      </button>
+    <!-- ================= 分段控件（替代原来的胶囊 Tab） ================= -->
+    <nav class="mb-4 flex flex-wrap items-center gap-3">
+      <div class="seg-track">
+        <button @click="activeTab = 'auto'" :class="['seg-item', { 'is-active': activeTab === 'auto' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <circle cx="6.5" cy="6.5" r="4.7"></circle>
+            <circle cx="6.5" cy="6.5" r="1.5" fill="currentColor" stroke="none"></circle>
+          </svg>
+          自动广告
+        </button>
+        <button @click="switchTab('board')" :class="['seg-item', { 'is-active': activeTab === 'board' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true">
+            <rect x="2" y="2.4" width="9" height="8.2" rx="1.6"></rect>
+            <path d="M2 5.2h9M5.7 5.2v5.4"></path>
+          </svg>
+          产品总览
+        </button>
+        <button @click="switchTab('rename')" :class="['seg-item', { 'is-active': activeTab === 'rename' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M4.6 3.6h6.2M4.6 6.5h6.2M4.6 9.4h6.2"></path>
+            <circle cx="2.5" cy="3.6" r=".9" fill="currentColor" stroke="none"></circle>
+            <circle cx="2.5" cy="6.5" r=".9" fill="currentColor" stroke="none"></circle>
+            <circle cx="2.5" cy="9.4" r=".9" fill="currentColor" stroke="none"></circle>
+          </svg>
+          组合改名
+        </button>
+        <button @click="switchTab('manual')" :class="['seg-item', { 'is-active': activeTab === 'manual' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <circle cx="5.6" cy="5.6" r="3.7"></circle><path d="M8.3 8.3l3 3"></path>
+          </svg>
+          手动广告
+        </button>
+        <button @click="switchTab('adCopy')" :class="['seg-item', { 'is-active': activeTab === 'adCopy' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <rect x="2.4" y="2.2" width="8.2" height="8.6" rx="1.8"></rect>
+            <path d="M4.6 6.6l1.5 1.5 2.9-3.2"></path>
+          </svg>
+          出单复制广告
+        </button>
+        <button @click="switchTab('daily')" :class="['seg-item', { 'is-active': activeTab === 'daily' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <path d="M2.8 10.4V6.6M6.5 10.4V3.2M10.2 10.4V8.2"></path>
+          </svg>
+          店铺日报
+        </button>
+        <button @click="switchTab('finance')" :class="['seg-item', { 'is-active': activeTab === 'finance' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <rect x="1.8" y="4" width="9.4" height="5.4" rx="1.5"></rect>
+            <circle cx="6.5" cy="6.7" r="1.3"></circle>
+          </svg>
+          财务核算
+        </button>
+        <button @click="switchTab('sync')" :class="['seg-item', { 'is-active': activeTab === 'sync' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M2.4 4.4h8.2M2.4 8.6h8.2"></path>
+            <rect x="7.1" y="2.9" width="1.7" height="3" rx=".85" fill="currentColor" stroke="none"></rect>
+            <rect x="4.2" y="7.1" width="1.7" height="3" rx=".85" fill="currentColor" stroke="none"></rect>
+          </svg>
+          同步与设置
+        </button>
+      </div>
     </nav>
 
     <!-- ========================================================= -->
     <!-- ================= TAB 1：自动广告工作台 ================= -->
     <!-- ========================================================= -->
+    <!-- ========================================================= -->
+    <!-- ================= TAB 2：产品总览 ======================= -->
+    <!-- ========================================================= -->
+    <div v-show="activeTab === 'board'" class="space-y-3">
+
+      <!-- 工具条：店铺 + 时间区间 -->
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <select v-model="boardShopId" @change="onBoardShopChange"
+                  class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white min-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">— 选择店铺 —</option>
+            <option v-for="s in sortedDbShops" :key="s.shop_id" :value="s.shop_id">
+              {{ displayNameOfDbShop(s) }}（{{ s.shop_id }}）
+            </option>
+          </select>
+
+          <div class="seg-track flex-wrap">
+            <button v-for="p in boardPeriods" :key="p.key"
+                    @click="boardSetPreset(p.key)"
+                    :class="['seg-item', { 'is-active': boardPreset === p.key && !boardCustom }]">
+              {{ p.label }}
+            </button>
+          </div>
+
+          <input type="date" v-model="boardStart" @change="boardApplyCustom"
+                 class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                 title="自定义开始日期">
+          <span class="text-xs text-slate-400">~</span>
+          <input type="date" v-model="boardEnd" @change="boardApplyCustom"
+                 class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                 title="自定义结束日期">
+
+          <button @click="loadBoard(true)" :disabled="boardLoading || !boardShopId"
+                  class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg transition-colors"
+                  title="跳过缓存，重新读取赛狐">
+            {{ boardLoading ? '读取中…' : '刷新' }}
+          </button>
+
+          <span v-if="boardPeriod" class="text-[11px] text-slate-500 ml-auto whitespace-nowrap">
+            {{ boardPeriod.start }} ~ {{ boardPeriod.end }} · {{ boardPeriod.days }} 天
+          </span>
+        </div>
+      </section>
+
+      <!-- 快捷筛选 + 搜索 -->
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <button v-for="q in boardQuickList" :key="q.key"
+                  @click="boardApplyQuick(q.key)"
+                  :title="q.tip || ''"
+                  :class="['px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors',
+                           boardQuick === q.key
+                             ? 'bg-blue-600 border-blue-600 text-white'
+                             : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50']">
+            {{ q.label }}
+            <span :class="['ml-1 tabular-nums', boardQuick === q.key ? 'text-blue-100' : 'text-slate-400']">{{ q.count }}</span>
+          </button>
+
+          <span class="w-px h-4 bg-slate-200 mx-1"></span>
+
+          <input v-model="boardKeyword" type="search" placeholder="搜索父 SKU / ASIN / 品名"
+                 class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white w-[220px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+
+          <select v-model="boardStatus"
+                  class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  title="按亚马逊在线状态筛选">
+            <option value="">全部状态</option>
+            <option value="sale">只在售</option>
+            <option value="stop">只看停售 / 不在库</option>
+          </select>
+
+          <select v-model="boardAdFilter"
+                  class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  title="按广告开启状态筛选（需要先读取广告状态）">
+            <option value="">广告：全部</option>
+            <option value="on">只看已开广告</option>
+            <option value="off">只看未开广告</option>
+          </select>
+
+          <button @click="loadBoardCoverage(boardCoverageLoaded)" :disabled="boardCovLoading || !boardShopId"
+                  class="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg transition-colors"
+                  :title="boardCoverageLoaded ? '重新读取广告开启状态（跳过缓存，约 1 分钟）' : '读取广告开启状态（成熟店铺约 1 分钟）'">
+            {{ boardCovLoading ? (boardCovAuto ? '自动同步中…' : '读取广告状态…')
+                               : (boardCoverageLoaded ? '刷新广告状态' : '读取广告状态') }}
+          </button>
+
+          <label class="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer select-none"
+                 title="进到这个店铺就自动把这个店铺的广告状态同步好（只同步当前店铺，其他店铺不发请求）">
+            <input type="checkbox" v-model="boardAutoSync"
+                   class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+            自动同步
+          </label>
+
+          <button @click="loadDictSuggest()" :disabled="dictLoading || !boardShopId"
+                  class="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg transition-colors"
+                  title="拿广告活动名里的中文品名反查本地词库，找出缺的词和翻错的词">
+            {{ dictLoading ? '对比中…' : '词库建议' }}
+          </button>
+
+          <button @click="boardExport()" :disabled="!boardFiltered.length"
+                  class="ml-auto px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg transition-colors">
+            导出 CSV
+          </button>
+        </div>
+
+        <!-- 汇总条 -->
+        <div v-if="boardSummary" class="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
+          <span>共 <strong class="text-slate-900 tabular-nums">{{ boardSummary.total }}</strong> 个父体</span>
+          <span>有单 <strong class="text-slate-900 tabular-nums">{{ boardSummary.sold }}</strong></span>
+          <span :class="boardSummary.burn_no_sale ? 'text-rose-700 font-semibold' : ''">
+            零单有花费 <strong class="tabular-nums">{{ boardSummary.burn_no_sale }}</strong>
+            <template v-if="boardSummary.wasted_cost > 0">（浪费 {{ money(boardSummary.wasted_cost) }}）</template>
+          </span>
+          <span v-if="boardSummary.cancelled_only" class="text-amber-700"
+                title="出过单但买家取消了，按亚马逊口径不算销量；已从「零单」里拆出来">
+            有取消单 <strong class="tabular-nums">{{ boardSummary.cancelled_only }}</strong>
+          </span>
+          <span>花费 <strong class="text-slate-900 tabular-nums">{{ money(boardSummary.total_cost) }}</strong></span>
+          <span>销售额 <strong class="text-slate-900 tabular-nums">{{ money(boardSummary.total_sales) }}</strong></span>
+          <span v-if="boardSummary.profit !== null">
+            毛利 <strong :class="boardSummary.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'" class="tabular-nums">{{ money(boardSummary.profit) }}</strong>
+            <span class="text-slate-400" title="赛狐口径：销售额 − 广告花费 − 平台佣金 / 配送费；不含采购成本与头程">
+              （赛狐口径<template v-if="boardSummary.with_cost"> · {{ boardSummary.with_cost }} 个另扣了成本</template>）
+            </span>
+          </span>
+          <span v-else class="text-slate-400">毛利：赛狐该区间没返回</span>
+        </div>
+
+        <p v-if="boardError" class="mt-2 text-xs text-rose-600">{{ boardError }}</p>
+        <p v-if="boardCovAuto || boardDetailLoading" class="mt-1.5 text-[11px] text-blue-600">
+          正在同步本店广告状态与活动明细（只同步当前店铺，约 1 分钟）：表格可以先看，
+          同步完广告条数会自动填上，展开每一行也不再需要等接口。
+        </p>
+        <p v-for="(w, i) in boardWarnings" :key="'bw' + i" class="mt-1 text-[11px] text-amber-700">{{ w }}</p>
+        <p v-if="!boardShopId" class="mt-2 text-xs text-slate-500">
+          选一个店铺即可查看。商品资料取自本地库，不会重新抓商品；销量与花费一次请求拿全店。
+        </p>
+      </section>
+
+      <!-- 词库建议：用广告活动名里的品名反查本地词库 -->
+      <section v-if="dictPanel" class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-bold text-slate-700">词库建议</span>
+          <span v-if="dictSummary" class="text-[11px] text-slate-500">
+            扫了 {{ dictSummary.scanned }} 个父体 · 缺词 {{ dictSummary.missing_groups }} 条 ·
+            疑似错词 {{ dictSummary.wrong_groups }} 条 ·
+            扫错位置 {{ dictSummary.pick_groups }}（不建议改词库）·
+            词库误伤 {{ dictSummary.midword_groups || 0 }} ·
+            同义 {{ dictSummary.alias_groups }}
+          </span>
+          <span v-if="dictLoading" class="text-[11px] text-blue-600">正在对比活动名…（第一次要顺带读广告状态，约 1 分钟）</span>
+          <span class="ml-auto flex items-center gap-2">
+            <button @click="dictSelectKind('missing')"
+                    class="px-2 py-1 border border-slate-300 hover:bg-slate-50 text-slate-600 text-[11px] rounded-lg">只勾缺词</button>
+            <button @click="dictSelectKind('none')"
+                    class="px-2 py-1 border border-slate-300 hover:bg-slate-50 text-slate-600 text-[11px] rounded-lg">全不选</button>
+            <button @click="applyDictSuggest()" :disabled="!dictSelectedCount || dictApplying"
+                    class="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-[11px] font-semibold rounded-lg">
+              {{ dictApplying ? '导入中…' : `导入选中 ${dictSelectedCount} 条` }}
+            </button>
+            <button @click="dictPanel = false" class="px-2 py-1 text-slate-500 hover:text-slate-800 text-[11px]">关闭</button>
+          </span>
+        </div>
+        <p v-if="dictMsg" class="mt-1.5 text-[11px]"
+           :class="dictMsgOk ? 'text-emerald-700' : 'text-rose-600'">{{ dictMsg }}</p>
+        <div class="mt-2 max-h-[320px] overflow-auto rounded-lg border border-slate-100">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 sticky top-0">
+              <tr class="text-slate-500 text-[11px]">
+                <th class="px-2 py-1.5 w-8 text-center">
+                  <input type="checkbox" :checked="dictAllSelected" @change="dictToggleAll($event.target.checked)"
+                         class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600">
+                </th>
+                <th class="px-2 py-1.5 text-left whitespace-nowrap">类型</th>
+                <th class="px-2 py-1.5 text-left">日文词（可改）</th>
+                <th class="px-2 py-1.5 text-left">中文名（可改）</th>
+                <th class="px-2 py-1.5 text-right whitespace-nowrap">影响</th>
+                <th class="px-2 py-1.5 text-left">标题例子</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(s, i) in dictRows" :key="'ds' + i" class="border-b border-slate-100">
+                <td class="px-2 py-1 text-center">
+                  <input type="checkbox" v-model="s.selected"
+                         class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600">
+                </td>
+                <td class="px-2 py-1">
+                  <span :class="['inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap',
+                                 s.kind === 'missing' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800']">
+                    {{ s.kind === 'missing' ? '缺词' : '疑似错词' }}
+                  </span>
+                  <span v-if="s.old_zh" class="ml-1 text-[10px] text-slate-400 line-through">{{ s.old_zh }}</span>
+                </td>
+                <td class="px-2 py-1">
+                  <input v-model="s.ja" class="w-full px-1.5 py-0.5 border border-slate-200 rounded text-[11px] bg-transparent focus:border-blue-500 focus:outline-none">
+                </td>
+                <td class="px-2 py-1">
+                  <input v-model="s.zh" class="w-full px-1.5 py-0.5 border border-slate-200 rounded text-[11px] bg-transparent focus:border-blue-500 focus:outline-none">
+                </td>
+                <td class="px-2 py-1 text-right tabular-nums text-[11px] text-slate-600 whitespace-nowrap">
+                  {{ s.parent_count }} 父体
+                </td>
+                <td class="px-2 py-1 text-[11px] max-w-[280px]">
+                  <div v-if="s.note" class="text-amber-700 truncate" :title="s.note">⚠ {{ s.note }}</div>
+                  <div class="text-slate-400 truncate" :title="s.sample_title">{{ s.sample_title }}</div>
+                </td>
+              </tr>
+              <tr v-if="!dictRows.length && !dictLoading">
+                <td colspan="6" class="px-3 py-6 text-center text-[11px] text-slate-400">
+                  词库跟活动名对得上，没有需要改的
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-1.5 text-[11px] text-slate-400">
+          「缺词」的日文词是猜出来的，扫一眼改掉不对的再导入；「疑似错词」会改掉所有用到这个词的商品，确认后再勾。
+        </p>
+      </section>
+
+      <!-- 批量操作条 -->
+      <div v-if="boardSelected.length || boardCampaignSelected.length"
+           class="sticky top-2 z-20 flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/95 backdrop-blur">
+        <span class="text-xs font-semibold text-blue-900">
+          <template v-if="boardCampaignSelected.length">
+            已勾选 {{ boardCampaignSelected.length }} 条广告活动
+            <template v-if="boardSelected.length"> · {{ boardSelected.length }} 个父体</template>
+          </template>
+          <template v-else>已勾选 {{ boardSelected.length }} 个父体</template>
+        </span>
+        <span class="w-px h-4 bg-blue-200"></span>
+        <button @click="boardPauseAds()" :disabled="boardBusy"
+                class="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+          {{ boardCampaignSelected.length ? '暂停选中活动' : '关闭广告' }}
+        </button>
+        <button @click="boardCopyAds()" :disabled="boardBusy"
+                class="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+          {{ boardCampaignSelected.length ? '复制选中活动' : '复制广告' }}
+        </button>
+        <button v-if="boardSelected.length" @click="boardOpenAuto()" :disabled="boardBusy"
+                class="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+          开自动广告
+        </button>
+        <button v-if="boardSelected.length" @click="boardOpenManual()"
+                class="px-2.5 py-1 border border-blue-300 hover:bg-blue-100 text-blue-800 text-xs font-semibold rounded-lg transition-colors">
+          开手动广告
+        </button>
+        <button @click="clearBoardSelection()"
+                class="ml-auto px-2.5 py-1 text-slate-600 hover:text-slate-900 text-xs font-medium">
+          取消勾选
+        </button>
+        <span v-if="boardMsg" class="text-xs text-blue-900 font-medium w-full">{{ boardMsg }}</span>
+      </div>
+
+      <!-- 表格 -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-auto" style="max-height: calc(100vh - 250px)">
+          <table class="border-collapse text-left"
+                 :style="{ tableLayout: 'fixed', width: boardTableWidth + 'px', minWidth: '100%' }">
+            <colgroup>
+              <col v-for="c in boardColList" :key="'col-' + c.key"
+                   :style="{ width: boardColWidth(c.key) + 'px' }">
+            </colgroup>
+            <thead class="sticky top-0 z-10">
+              <tr class="bg-slate-50">
+                <template v-for="c in boardColList" :key="'th-' + c.key">
+                  <th v-if="c.key === '_check'" class="px-2 py-2 border-b border-slate-200">
+                    <input type="checkbox" :checked="boardAllSelected" @change="boardToggleAll"
+                           class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                           title="全选当前筛选结果">
+                  </th>
+                  <th v-else-if="c.key === '_expand'" class="px-1 py-2 border-b border-slate-200"></th>
+                  <th v-else-if="c.key === '_action'"
+                      class="px-2 py-2 border-b border-slate-200 text-[11px] font-semibold text-slate-500 text-center whitespace-nowrap">操作</th>
+                  <th v-else
+                      class="relative px-2 py-2 border-b border-slate-200 text-[11px] font-semibold text-slate-500 whitespace-nowrap select-none"
+                      :class="[c.align === 'right' ? 'text-right' : (c.sortable ? 'text-center' : 'text-left'),
+                               c.sortable ? 'cursor-pointer hover:text-blue-700' : '']"
+                      @click="c.sortable ? boardSortBy(c.key) : null"
+                      :title="(c.tip ? c.tip + '\n' : '') + (c.sortable ? '点击排序；' : '') + '拖动右边缘可调列宽，双击恢复默认'">
+                    {{ c.label }}
+                    <span v-if="c.sortable" class="ml-0.5 text-[9px] text-slate-400">{{ boardSortIcon(c.key) }}</span>
+                    <span class="board-col-resizer"
+                          @mousedown.stop.prevent="boardStartResize($event, c.key)"
+                          @dblclick.stop.prevent="boardResetColWidth(c.key)"
+                          @click.stop
+                          title="拖动调整列宽，双击恢复默认"></span>
+                  </th>
+                </template>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="r in boardFiltered" :key="r.parent_sku">
+              <tr :class="['border-b border-slate-100 hover:bg-slate-50/70',
+                           r.qty <= 0 && r.ad_cost > 0 ? 'bg-rose-50/40' : '',
+                           boardSelected.includes(r.parent_sku) ? 'bg-blue-50/60' : '']">
+                <td class="px-2 py-1.5 align-top">
+                  <input type="checkbox" :value="r.parent_sku" :checked="boardSelected.includes(r.parent_sku)"
+                         @change="boardToggleRow(r.parent_sku)"
+                         class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                </td>
+                <td class="px-1 py-1.5 align-top">
+                  <button @click="boardToggleExpand(r)" :disabled="boardCampaignLoading[r.parent_sku]"
+                          class="w-4 h-4 flex items-center justify-center text-slate-400 hover:text-blue-600 disabled:opacity-40"
+                          :title="boardExpanded[r.parent_sku] ? '收起广告活动' : '展开这个父体下的广告活动，可单独勾选暂停或复制'">
+                    <svg viewBox="0 0 10 10" class="w-2.5 h-2.5 transition-transform"
+                         :class="boardExpanded[r.parent_sku] ? 'rotate-90' : ''"
+                         fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                      <path d="M3.4 1.8L6.8 5 3.4 8.2"></path>
+                    </svg>
+                  </button>
+                </td>
+                <td class="px-2 py-1.5 align-top">
+                  <span :class="['inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap',
+                                 r.status_label === '在售' ? 'bg-emerald-50 text-emerald-700'
+                                                            : (r.status_label === '未知' ? 'bg-slate-100 text-slate-500' : 'bg-slate-100 text-slate-600')]">
+                    {{ r.status_label }}
+                  </span>
+                </td>
+                <td class="px-2 py-1.5 align-top">
+                  <img v-if="r.image_url" :src="imgSrc(r.image_url)" :alt="r.parent_sku"
+                       class="w-9 h-9 rounded object-cover border border-slate-200 bg-slate-50" loading="lazy">
+                  <div v-else class="w-9 h-9 rounded border border-dashed border-slate-200 bg-slate-50"></div>
+                </td>
+                <td class="px-2 py-1.5 align-top overflow-hidden">
+                  <div class="text-[11px] font-mono text-slate-800 leading-tight truncate" :title="r.parent_asin">{{ r.parent_asin || '—' }}</div>
+                  <div class="text-[11px] font-mono text-slate-500 leading-tight truncate" :title="r.msku">
+                    {{ r.parent_sku }}
+                  </div>
+                </td>
+                <td class="px-2 py-1.5 align-top overflow-hidden">
+                  <div class="text-xs leading-snug line-clamp-2"
+                       :class="r.campaign_title ? 'text-slate-900 font-semibold' : 'text-slate-800'"
+                       :title="boardTitleTip(r)">{{ boardTitleOf(r) }}</div>
+                  <div class="text-[10px] text-slate-400 leading-tight truncate">
+                    {{ r.child_count }} 子体
+                    <template v-if="r.cancelled"> · 取消 {{ r.cancelled }}</template>
+                    <template v-if="r.pending"> · 待发 {{ r.pending }}</template>
+                    <template v-if="r.campaign_title"> · 活动名</template>
+                  </div>
+                </td>
+                <td class="px-2 py-1.5 align-top text-right tabular-nums text-xs"
+                    :class="r.ad_cost > 0 ? 'text-slate-900 font-medium' : 'text-slate-300'">
+                  {{ r.ad_cost > 0 ? money(r.ad_cost) : '—' }}
+                </td>
+                <td class="px-2 py-1.5 align-top text-right tabular-nums text-xs"
+                    :class="r.qty > 0 ? 'text-slate-900 font-semibold' : 'text-slate-300'">
+                  {{ r.qty > 0 ? r.qty : '0' }}
+                  <span v-if="r.cancelled > 0"
+                        class="ml-0.5 text-[9px] text-amber-600 font-medium"
+                        :title="`区间内 ${r.cancelled} 笔订单被取消，按亚马逊口径不计入销量；已归到「有取消单」，不算零单`">取消{{ r.cancelled }}</span>
+                </td>
+                <td class="px-2 py-1.5 align-top text-right tabular-nums text-xs text-slate-500">
+                  {{ r.yday_cost > 0 ? money(r.yday_cost) : '—' }}
+                </td>
+                <td class="px-2 py-1.5 align-top text-right tabular-nums text-xs text-slate-500">
+                  {{ r.today_cost > 0 ? money(r.today_cost) : '—' }}
+                </td>
+                <td class="px-2 py-1.5 align-top text-right tabular-nums">
+                  <template v-if="r.profit !== null">
+                    <div class="text-xs font-semibold leading-tight"
+                         :class="r.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'">
+                      {{ money(r.profit) }}
+                    </div>
+                    <div class="text-[10px] text-slate-400 leading-tight">
+                      {{ pct(r.profit_rate) }}<span v-if="r.profit_source === 'manual'"
+                        class="text-amber-600" title="在赛狐毛利基础上又扣了你的单件成本"> 含成本</span>
+                    </div>
+                  </template>
+                  <div v-else class="text-xs text-slate-300 leading-tight"
+                       title="赛狐这个区间没返回该父体的经营数据，毛利无从计算">—</div>
+                  <button v-if="!boardCostEdit[r.parent_sku]" type="button"
+                          @click="boardCostEdit[r.parent_sku] = true"
+                          class="text-[9px] text-slate-300 hover:text-blue-600 underline decoration-dotted leading-tight"
+                          title="赛狐毛利已扣广告费和平台佣金，不含采购成本；想再扣自己的成本点这里">成本</button>
+                  <input v-else type="number" min="0" step="1"
+                         placeholder="单件成本"
+                         :value="r.unit_cost || ''"
+                         @change="boardSaveCost(r, $event.target.value)"
+                         @blur="boardCostEdit[r.parent_sku] = false"
+                         class="mt-0.5 w-[74px] px-1 py-0.5 text-[11px] text-right border border-slate-200 rounded bg-transparent focus:border-blue-500 focus:outline-none">
+                </td>
+                <td class="px-2 py-1.5 align-top text-right tabular-nums"
+                    :title="r.ad_cost_on === null || r.ad_cost_on === undefined
+                      ? '点「读取广告状态」、等全店活动明细同步后就能看到'
+                      : `已开启的 ${r.ad_total || 0} 条活动在本区间花了 ${money(r.ad_cost_on)}；已暂停 / 已归档的不算`">
+                  <template v-if="r.ad_cost_on === null || r.ad_cost_on === undefined">
+                    <span class="text-xs text-slate-300">—</span>
+                  </template>
+                  <template v-else>
+                    <div class="text-xs font-semibold leading-tight"
+                         :class="r.ad_cost_on > 0 ? 'text-amber-700' : 'text-slate-300'">
+                      {{ r.ad_cost_on > 0 ? money(r.ad_cost_on) : '0' }}
+                    </div>
+                    <div class="text-[10px] leading-tight text-slate-400">
+                      {{ r.ad_cost_on > 0 ? '开启中' : (r.ad_state === 'enabled' ? '未花钱' : '已全关') }}
+                    </div>
+                  </template>
+                </td>
+                <td class="px-2 py-1.5 align-top text-right tabular-nums text-xs"
+                    :class="r.sales > 0 ? 'text-slate-900' : 'text-slate-300'"
+                    :title="r.sales_estimated ? '报表未给销售额，按当前售价 × 销量估算' : ''">
+                  {{ r.sales > 0 ? money(r.sales) : '—' }}
+                  <span v-if="r.sales_estimated" class="text-[9px] text-amber-600">估算</span>
+                </td>
+                <td class="px-2 py-1.5 align-top text-center whitespace-nowrap">
+                  <template v-if="r.ad_total === null || r.ad_total === undefined">
+                    <span class="text-slate-300" title="点上方「读取广告状态」后可看">—</span>
+                  </template>
+                  <template v-else-if="r.ad_total > 0">
+                    <div class="text-xs font-semibold text-emerald-700 leading-tight"
+                         :title="(r.campaigns || []).join('\n')">
+                      {{ r.ad_total }} 条
+                    </div>
+                    <div class="text-[10px] leading-tight text-slate-500">
+                      <span :class="r.auto_count ? 'text-blue-700' : 'text-slate-300'">自动 {{ r.auto_count }}</span>
+                      <span class="text-slate-300"> · </span>
+                      <span :class="r.manual_count ? 'text-violet-700' : 'text-slate-300'">手动 {{ r.manual_count }}</span>
+                      <template v-if="r.other_count">
+                        <span class="text-slate-300"> · </span><span>其他 {{ r.other_count }}</span>
+                      </template>
+                    </div>
+                    <div v-if="r.business_count" class="text-[9px] leading-tight text-amber-700">
+                      含企业购 {{ r.business_count }}
+                    </div>
+                  </template>
+                  <template v-else>
+                    <span v-if="r.ad_cost > 0" class="text-slate-400"
+                          title="这个区间花过钱，但现在名下没有开启的广告活动了">已全关</span>
+                    <span v-else class="text-slate-400">未开</span>
+                  </template>
+                </td>
+                <td class="px-2 py-1.5 align-top">
+                  <div class="flex items-center gap-1 justify-center">
+                    <button @click="boardToggleExpand(r)"
+                            class="px-1.5 py-0.5 text-[10px] font-medium border border-slate-200 text-slate-700 rounded hover:bg-slate-50"
+                            :title="boardExpanded[r.parent_sku] ? '收起广告活动' : '展开广告活动，逐条勾选'">
+                      {{ boardExpanded[r.parent_sku] ? '收起' : '活动' }}
+                    </button>
+                    <button @click="boardManualOne(r)"
+                            class="px-1.5 py-0.5 text-[10px] font-medium border border-slate-200 text-slate-600 rounded hover:bg-slate-50"
+                            title="带这个父体跳到手动广告页">手动</button>
+                  </div>
+                </td>
+              </tr>
+
+              <!-- 展开：这个父体名下的广告活动，可单选 / 多选后暂停或复制 -->
+              <tr v-if="boardExpanded[r.parent_sku]" class="bg-slate-50/60">
+                <td :colspan="boardColList.length" class="px-0 py-0 border-b border-slate-200">
+                  <div class="px-8 py-2">
+                    <div v-if="boardCampaignLoading[r.parent_sku]" class="text-[11px] text-slate-500 py-2">
+                      正在读取「{{ r.parent_sku }}」的广告活动…
+                    </div>
+                    <div v-else-if="!(boardCampaigns[r.parent_sku] || []).length" class="text-[11px] text-slate-500 py-2">
+                      这个父体在所选区间内没有广告活动。{{ r.ad_enabled ? '' : '（也可能活动名里不带父 SKU，工具认不出来）' }}
+                    </div>
+                    <table v-else class="w-full text-xs">
+                      <thead>
+                        <tr class="text-slate-500 border-b border-slate-200">
+                          <th class="py-1.5 px-1 w-8 text-center">
+                            <input type="checkbox"
+                                   :checked="boardParentCampaignsAllSelected(r.parent_sku)"
+                                   @change="boardToggleParentCampaigns(r.parent_sku)"
+                                   class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                   title="全选这个父体下的活动">
+                          </th>
+                          <th class="py-1.5 px-2 text-left min-w-[220px]">广告活动名称</th>
+                          <th class="py-1.5 px-2 text-center whitespace-nowrap">状态</th>
+                          <th class="py-1.5 px-2 text-center whitespace-nowrap">类型</th>
+                          <th class="py-1.5 px-2 text-right whitespace-nowrap">日预算</th>
+                          <th class="py-1.5 px-2 text-right whitespace-nowrap">花费</th>
+                          <th class="py-1.5 px-2 text-right whitespace-nowrap">广告单</th>
+                          <th class="py-1.5 px-2 text-right whitespace-nowrap">销售额</th>
+                          <th class="py-1.5 px-2 text-center whitespace-nowrap">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="c in boardCampaigns[r.parent_sku]" :key="'bc' + c.campaign_id"
+                            class="border-b border-slate-100 hover:bg-blue-50/40">
+                          <td class="py-1.5 px-1 text-center">
+                            <input type="checkbox" :value="c.campaign_id"
+                                   :checked="boardCampaignSelected.includes(c.campaign_id)"
+                                   @change="boardToggleCampaign(c)"
+                                   class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                          </td>
+                          <td class="py-1.5 px-2">
+                            <div class="text-[11px] font-medium text-slate-800 leading-tight">
+                              {{ c.name }}
+                              <span v-if="c.shared"
+                                    class="ml-1 inline-block px-1 py-0.5 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 align-middle"
+                                    :title="`大杂烩活动：一条挂了 ${c.parent_count || '多'} 个父体，花费没法按父体拆，不计入「开启花费」`">共享</span>
+                            </div>
+                            <div class="text-[10px] text-slate-400 font-mono">{{ c.campaign_id }}</div>
+                          </td>
+                          <td class="py-1.5 px-2 text-center">
+                            <span :class="['inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold',
+                                           c.state === 'enabled' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500']">
+                              {{ c.state_label }}
+                            </span>
+                          </td>
+                          <td class="py-1.5 px-2 text-center text-[11px] text-slate-600">{{ c.type_label }}</td>
+                          <td class="py-1.5 px-2 text-right tabular-nums text-[11px]">{{ c.daily_budget || '—' }}</td>
+                          <td class="py-1.5 px-2 text-right tabular-nums text-[11px]">{{ money(c.ad_cost) }}</td>
+                          <td class="py-1.5 px-2 text-right tabular-nums text-[11px]">{{ c.ad_orders }}</td>
+                          <td class="py-1.5 px-2 text-right tabular-nums text-[11px]">{{ money(c.ad_sales) }}</td>
+                          <td class="py-1.5 px-2">
+                            <div class="flex items-center gap-1 justify-center">
+                              <button @click="boardPauseCampaign(c)" :disabled="boardBusy || c.state !== 'enabled'"
+                                      class="px-1.5 py-0.5 text-[10px] font-medium border border-rose-200 text-rose-700 rounded hover:bg-rose-50 disabled:opacity-30 disabled:cursor-not-allowed"
+                                      title="暂停这条广告活动">暂停</button>
+                              <button @click="boardCopyCampaign(c)" :disabled="boardBusy || c.state !== 'enabled'"
+                                      class="px-1.5 py-0.5 text-[10px] font-medium border border-blue-200 text-blue-700 rounded hover:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed"
+                                      title="按原配置复制这条活动">复制</button>
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </td>
+              </tr>
+              </template>
+              <tr v-if="!boardLoading && !boardFiltered.length">
+                <td :colspan="boardColList.length" class="px-3 py-10 text-center text-xs text-slate-400">
+                  {{ boardShopId ? '当前筛选没有匹配的商品' : '请先选择店铺' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="px-3 py-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+          <span>
+            显示 {{ boardFiltered.length }} / {{ boardRows.length }} 个父体
+            <button @click="boardResetColWidths()"
+                    class="ml-2 text-slate-400 hover:text-blue-600 underline decoration-dotted"
+                    title="把拖动过的列宽全部恢复成默认">恢复默认列宽</button>
+          </span>
+          <span v-if="boardGeneratedAt">数据时间：{{ boardGeneratedAt }}<template v-if="boardCached"> · 本地缓存</template></span>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ===== TAB：广告组合客单价排名 · 批量改名（v2.26） ======== -->
+    <!-- ========================================================= -->
+    <div v-show="activeTab === 'rename'" class="space-y-3">
+
+      <!-- 工具条：店铺 / 状态 / 生成 -->
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <select v-model="rnShopId" @change="onRnShopChange"
+                  class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white min-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">— 选择店铺 —</option>
+            <option v-for="s in sortedDbShops" :key="s.shop_id" :value="String(s.shop_id)">
+              {{ displayNameOfDbShop(s) }}（{{ s.shop_id }}）
+            </option>
+          </select>
+
+          <button @click="loadRnPortfolios(true)" :disabled="rnPortLoading || !rnShopId"
+                  class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg transition-colors"
+                  title="跳过缓存重新读取该店铺的广告组合">
+            {{ rnPortLoading ? '读取中…' : '刷新组合' }}
+          </button>
+
+          <span class="w-px h-4 bg-slate-200"></span>
+
+          <label class="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer select-none"
+                 title="默认只处理「已开启」的活动；勾上会把「已暂停」的也一起排名改名">
+            <input type="checkbox" v-model="rnIncludePaused" @change="rnReset()" class="accent-blue-600">
+            含已暂停
+          </label>
+          <label class="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer select-none"
+                 title="勾上 = 原名里已有 8 位日期就沿用；不勾 = 一律用活动的实际开启日期">
+            <input type="checkbox" v-model="rnKeepOldDate" @change="rnReset()" class="accent-blue-600">
+            保留原名日期
+          </label>
+          <span class="text-[11px] text-slate-400">已归档的活动强制排除</span>
+
+          <button @click="rnPreview()"
+                  :disabled="rnLoading || !rnShopId || !rnSelectedPortfolios.length"
+                  class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg transition-colors">
+            {{ rnLoading ? '计算中…' : '生成预览' }}
+          </button>
+
+          <span v-if="rnLoading" class="text-[11px] text-slate-500">
+            正在拉活动与广告商品，一个组合通常 4~10 秒…
+          </span>
+          <span v-else-if="rnRows.length" class="text-[11px] text-slate-500 ml-auto">
+            已勾选 <strong class="text-blue-700">{{ rnSelectedCount }}</strong> / {{ rnRows.length }} 条
+          </span>
+        </div>
+        <p v-if="rnError" class="mt-2 text-xs text-rose-600">{{ rnError }}</p>
+        <p v-else-if="rnWarning" class="mt-2 text-xs text-amber-600">{{ rnWarning }}</p>
+      </section>
+
+      <!-- 广告组合勾选 -->
+      <section v-if="rnPortfolios.length" class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-700 whitespace-nowrap">广告组合</span>
+          <button @click="rnSelectPortfolios(true)"
+                  class="px-2 py-0.5 text-[11px] text-blue-600 hover:text-blue-800 font-medium underline">全选</button>
+          <button @click="rnSelectPortfolios(false)"
+                  class="px-2 py-0.5 text-[11px] text-slate-500 hover:text-slate-700 font-medium underline">清空</button>
+          <span class="w-px h-4 bg-slate-200 mx-1"></span>
+          <label v-for="p in rnPortfolios" :key="p.portfolio_id"
+                 :class="['flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer select-none transition-colors',
+                          rnSelectedPortfolios.includes(p.portfolio_id)
+                            ? 'bg-blue-50 border-blue-300 text-blue-700 font-medium'
+                            : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50']">
+            <input type="checkbox" :value="p.portfolio_id" v-model="rnSelectedPortfolios"
+                   @change="rnReset()" class="accent-blue-600">
+            {{ p.portfolio_name }}
+          </label>
+        </div>
+      </section>
+      <section v-else-if="rnShopId && !rnPortLoading" class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <span class="text-xs text-slate-400">该店铺还没有广告组合 —— 先去赛狐建组合，或用「产品总览」把活动移动进去</span>
+      </section>
+
+      <!-- 统计 + 进度 + 执行 -->
+      <section v-if="rnRows.length || rnApplying" class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2">
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+          <span class="text-slate-600">共 <strong class="text-slate-900">{{ rnRows.length }}</strong> 条</span>
+          <span class="text-emerald-700">能改名 <strong>{{ rnSummary.ranked }}</strong></span>
+          <span v-if="rnSummary.unchanged" class="text-slate-500">无变化 {{ rnSummary.unchanged }}</span>
+          <span v-if="rnSummary.conflict" class="text-rose-600">重名 / 超长 {{ rnSummary.conflict }}</span>
+          <span v-if="rnSummary.no_parent" class="text-rose-600">未识别父体 {{ rnSummary.no_parent }}</span>
+          <span v-if="rnSummary.multi_parent" class="text-rose-600">多父体 {{ rnSummary.multi_parent }}</span>
+          <span v-if="rnSummary.no_price" class="text-rose-600">无有效价格 {{ rnSummary.no_price }}</span>
+          <span v-if="rnSummary.paused" class="text-amber-600">含暂停 {{ rnSummary.paused }}</span>
+          <span class="w-px h-4 bg-slate-200"></span>
+          <span class="text-slate-600">已勾选 <strong class="text-blue-700">{{ rnSelectedCount }}</strong></span>
+
+          <div class="ml-auto flex items-center gap-2">
+            <button @click="rnRetryFailed()" v-if="rnFailed.length && !rnApplying"
+                    class="px-3 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold rounded-lg transition-colors">
+              重试失败 {{ rnFailed.length }} 条
+            </button>
+            <button @click="rnApply()" :disabled="rnApplying || !rnSelectedCount"
+                    class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg transition-colors"
+                    title="只对勾选且无异常的行发起改名，每 20 条一批，串行提交">
+              {{ rnApplying ? '改名中…' : '一键修改广告活动名称' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="rnProgress.total" class="space-y-1">
+          <div class="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+            <div class="h-full bg-blue-600 transition-all duration-300" :style="{ width: rnProgressPct + '%' }"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-500">
+            <span>{{ rnProgressText }}</span>
+            <span class="tabular-nums">{{ rnProgressPct }}%</span>
+          </div>
+        </div>
+        <p v-if="rnMsg" class="text-xs" :class="rnMsgOk ? 'text-emerald-600' : 'text-rose-600'">{{ rnMsg }}</p>
+      </section>
+
+      <!-- 预览表 -->
+      <section v-if="rnRows.length" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-auto" style="max-height: calc(100vh - 330px)">
+          <table class="w-full text-xs border-collapse">
+            <thead class="bg-slate-50 sticky top-0 z-10">
+              <tr class="text-slate-500">
+                <th class="px-2 py-2 w-9 text-center">
+                  <input type="checkbox" class="accent-blue-600" :checked="rnAllSelected" @change="rnToggleAll($event)">
+                </th>
+                <th class="px-2 py-2 text-left font-medium whitespace-nowrap">广告组合</th>
+                <th class="px-2 py-2 text-left font-medium">原活动名</th>
+                <th class="px-2 py-2 text-left font-medium whitespace-nowrap">父 SKU</th>
+                <th class="px-2 py-2 text-right font-medium whitespace-nowrap"
+                    title="该父体在售子商品的价格中位数（排除 0 价与非在售）">客单价中位数</th>
+                <th class="px-2 py-2 text-center font-medium whitespace-nowrap">新排名</th>
+                <th class="px-2 py-2 text-left font-medium">新活动名</th>
+                <th class="px-2 py-2 text-left font-medium whitespace-nowrap">状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in rnRows" :key="r.campaign_id"
+                  :class="['border-t border-slate-100 transition-colors',
+                           !r.selectable ? 'bg-rose-50/40'
+                             : (r._sel ? 'bg-blue-50/40' : 'hover:bg-slate-50')]">
+                <td class="px-2 py-1.5 text-center">
+                  <input type="checkbox" class="accent-blue-600" v-model="r._sel" :disabled="!r.selectable"
+                         :title="r.selectable ? '勾选后才会改名' : (r.skip_reason || r.conflict || '新名与原名一致，无需修改')">
+                </td>
+                <td class="px-2 py-1.5 text-slate-600 whitespace-nowrap">{{ r.portfolio_name }}</td>
+                <td class="px-2 py-1.5 text-slate-500 max-w-[240px] truncate" :title="r.old_name">{{ r.old_name }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  <span :class="r.parent_sku ? 'font-semibold text-slate-800' : 'text-slate-300'">{{ r.parent_sku || '—' }}</span>
+                  <span v-if="r.parent_count > 1" class="ml-1 text-[10px] text-rose-600">×{{ r.parent_count }}</span>
+                </td>
+                <td class="px-2 py-1.5 text-right tabular-nums">
+                  <template v-if="r.median_price !== null && r.median_price !== undefined">
+                    <span class="font-medium text-slate-800">¥{{ money(r.median_price) }}</span>
+                    <span v-if="r.price_samples" class="block text-[10px] text-slate-400">{{ r.price_samples }} 个子体</span>
+                  </template>
+                  <span v-else class="text-slate-300">—</span>
+                </td>
+                <td class="px-2 py-1.5 text-center">
+                  <span v-if="r.rank"
+                        class="inline-flex min-w-[26px] justify-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold tabular-nums">
+                    {{ r.rank }}
+                  </span>
+                  <span v-else class="text-slate-300">—</span>
+                </td>
+                <td class="px-2 py-1.5 max-w-[300px]">
+                  <div class="truncate font-medium"
+                       :class="r.conflict ? 'text-rose-600' : (r.unchanged ? 'text-slate-400' : 'text-blue-700')"
+                       :title="r.new_name">{{ r.new_name || '—' }}</div>
+                </td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  <span v-if="r.conflict" class="text-rose-600 font-medium">{{ r.conflict }}</span>
+                  <span v-else-if="!r.ok" class="text-rose-600">{{ r.skip_reason }}</span>
+                  <span v-else-if="r.unchanged" class="text-slate-400">无变化</span>
+                  <span v-else-if="r.state === 'paused'" class="text-amber-600">已暂停 · 可改</span>
+                  <span v-else class="text-emerald-600">可改名</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="px-3 py-2 border-t border-slate-100 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-500">
+          <span>排名 = 组合内客单价中位数从高到低；并列时开启时间新的排前面，再按父 SKU 字母序。</span>
+          <span>新名字格式：<code class="text-slate-700">排名_父SKU_产品名_隶属于_日期</code></span>
+          <span class="text-rose-500">红底行算不出中位数或父体不唯一，默认不勾选，不会提交。</span>
+        </div>
+      </section>
+
+      <!-- 空态 -->
+      <section v-else-if="!rnLoading" class="text-center text-slate-400 py-14 text-sm">
+        {{ !rnShopId ? '请先选择店铺'
+           : (!rnPortfolios.length ? '该店铺还没有广告组合'
+             : (!rnSelectedPortfolios.length ? '勾选广告组合后点「生成预览」'
+               : '点「生成预览」开始计算')) }}
+      </section>
+    </div>
+
     <div v-show="activeTab === 'auto'">
+
 
       <!-- 数据源条 -->
       <section class="mb-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-3">
@@ -259,14 +896,14 @@
 
         <button @click="onDbShopChange" :disabled="!selectedDbShopId || loadingDb"
                 class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-          {{ loadingDb ? '读取中…' : '📥 载入本地商品库' }}
+          {{ loadingDb ? '读取中…' : '载入本地商品库' }}
         </button>
 
         <span class="text-slate-300">|</span>
 
         <button @click="showExcel = !showExcel"
                 class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs font-medium rounded-lg transition-colors">
-          {{ showExcel ? '收起 Excel 导入' : '📂 或从 Excel 导入' }}
+          {{ showExcel ? '收起 Excel 导入' : '或从 Excel 导入' }}
         </button>
 
         <span v-if="fileName" class="text-xs text-blue-600 font-medium ml-auto truncate max-w-[380px]" :title="fileName">
@@ -446,7 +1083,12 @@
             <div class="relative w-64">
               <input v-model="skuSearchKeyword" placeholder="搜索父 SKU 或品名（如 mj / ff061）..."
                      class="w-full border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              <span class="absolute left-2.5 top-1.5 text-slate-400 text-xs">🔍</span>
+              <span class="absolute left-2.5 top-1.5 text-slate-400">
+                <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor"
+                     stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="5.6" cy="5.6" r="3.7"></circle><path d="M8.3 8.3l3 3"></path>
+                </svg>
+              </span>
             </div>
             <div class="text-xs text-slate-500">
               中位数客单价：<strong class="text-slate-800">¥{{ fmt(currentShopData.median_price) }}</strong> ·
@@ -459,7 +1101,7 @@
                 <span class="text-slate-400"> · 自动 {{ adCoverageSummary.auto_enabled || 0 }} / 手动 {{ adCoverageSummary.manual_enabled || 0 }}</span>
                 <span class="text-slate-400"> · 企业购
                   <strong class="text-amber-600">{{ adCoverageSummary.business_enabled || 0 }}</strong> 已开 /
-                  <strong class="text-rose-600">{{ adCoverageSummary.business_none || 0 }}</strong> 未开</span>
+                  <strong class="text-slate-500">{{ adCoverageSummary.business_none || 0 }}</strong> 未开</span>
               </span>
               <span v-else-if="adCoverageError" class="ml-2 text-rose-500" :title="adCoverageError">
                 · 广告状态读取失败<span v-if="adCoverageError.includes('登录')"
@@ -497,17 +1139,16 @@
                     class="px-3.5 py-1.5 bg-violet-100 hover:bg-violet-200 disabled:opacity-50 disabled:cursor-not-allowed text-violet-700 text-xs font-semibold rounded-lg transition-colors"
                     :title="autoShopId
                             ? '把勾选父体的「已开启」广告活动移动到一个广告组合（暂停的不动）'
-                            : '需要先载入本地商品库（Excel 数据没有店铺 ID）'">
-              📁 移动到广告组合 ({{ selectedProducts.length }})
+                            : '需要先载入本地商品库（Excel 数据没有店铺 ID）'">移动到广告组合 ({{ selectedProducts.length }})
             </button>
             <button @click="createAutoViaApi" :disabled="selectedProducts.length === 0 || autoCreating || !autoShopId"
                     class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors"
                     :title="autoShopId ? '调用赛狐接口直接创建自动广告活动（不用再上传 Bulk 表）' : '接口创建需要先载入本地商品库（Excel 数据没有店铺 ID）'">
-              {{ autoCreating ? '创建中…' : `⚡ 接口直接创建 (${selectedProducts.length})` }}
+              {{ autoCreating ? '创建中…' : `接口直接创建 (${selectedProducts.length})` }}
             </button>
             <button @click="exportBulkExcel" :disabled="selectedProducts.length === 0 || exporting || !useNormalPlacements"
                     :title="!useNormalPlacements
-                            ? '亚马逊 Bulk 表没有「广告活动站点」列，无法表达企业购 / Haul 活动；请用左边的「⚡ 接口直接创建」'
+                            ? '亚马逊 Bulk 表没有「广告活动站点」列，无法表达企业购 / Haul 活动；请用左边的「接口直接创建」'
                             : '导出亚马逊 Bulk Excel'"
                     class="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
               {{ exporting ? '生成中…'
@@ -754,7 +1395,7 @@
                       暂停{{ bizPausedOf(item) }}
                     </span>
                     <span v-else
-                          class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 cursor-help"
+                          class="inline-block min-w-[1.75rem] px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-slate-50 text-slate-500 border border-slate-200 cursor-help"
                           title="还没有开启中的亚马逊企业购活动">未开</span>
                   </td>
                   <td class="p-3">
@@ -801,8 +1442,13 @@
                             :title="`区间内广告花费 ¥${fmt(salesOf(item).ad_cost)} · 点击 ${salesOf(item).ad_clicks} 次 · 广告销售额 ¥${fmt(salesOf(item).ad_sales)}`">
                         ¥{{ fmt(salesOf(item).ad_cost) }}
                       </span>
-                      <span v-if="burnNoSale(item)" class="ml-1 cursor-help"
-                            title="零出单却在烧钱 —— 建议优先关掉这个父体的广告">🔥</span>
+                      <span v-if="burnNoSale(item)" class="ml-1 inline-flex align-middle text-rose-600 cursor-help"
+                            title="零出单却在烧钱 —— 建议优先关掉这个父体的广告">
+                        <svg width="12" height="12" viewBox="0 0 13 13" fill="none" stroke="currentColor"
+                             stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M6.5 1.8L11.6 10.8H1.4z"></path><path d="M6.5 5.2v2.4M6.5 9.4v.1"></path>
+                        </svg>
+                      </span>
                     </template>
                   </td>
                   <td class="p-3 text-right font-medium text-slate-700">¥{{ fmt(item.avg_price) }}</td>
@@ -916,13 +1562,11 @@
         <div class="inline-flex rounded-xl border border-slate-300 overflow-hidden shadow-sm bg-white">
           <button @click="mtMode = 'search'"
                   :class="mtMode === 'search' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
-                  class="px-4 py-2 text-xs font-semibold transition-colors">
-            🔍 搜索词拓词
+                  class="px-4 py-2 text-xs font-semibold transition-colors">搜索词拓词
           </button>
           <button @click="mtMode = 'category'"
                   :class="mtMode === 'category' ? 'bg-violet-600 text-white' : 'text-slate-600 hover:bg-slate-50'"
-                  class="px-4 py-2 text-xs font-semibold border-l border-slate-300 transition-colors">
-            🏷️ 按品类批量投放
+                  class="px-4 py-2 text-xs font-semibold border-l border-slate-300 transition-colors">按品类批量投放
           </button>
         </div>
         <span class="text-[11px] text-slate-500 leading-5">
@@ -952,8 +1596,7 @@
             </select>
           </span>
         </h2>
-        <div v-if="cookieMismatch" class="mb-3 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700 leading-relaxed">
-          ⚠️ 当前 Cookie 账号<strong>不含「{{ cookieMismatch }}」</strong>，本页显示的是本地旧缓存，新数据拉不下来。
+        <div v-if="cookieMismatch" class="mb-3 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700 leading-relaxed">当前 Cookie 账号<strong>不含「{{ cookieMismatch }}」</strong>，本页显示的是本地旧缓存，新数据拉不下来。
           请到「同步与 Cookie 设置」重新粘贴<strong>该店铺所属赛狐账号</strong>的 Cookie，再点同步。
         </div>
         <div class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
@@ -1010,7 +1653,7 @@
               按行跟随（ASIN 优先）
             </button>
             <button @click="mtTargetMode = 'sku'"
-                    :class="mtTargetMode === 'sku' ? 'bg-slate-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'"
+                    :class="mtTargetMode === 'sku' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'"
                     class="px-3 py-1.5 text-xs font-semibold border-l border-slate-300 transition-colors">
               手动选父 SKU
             </button>
@@ -1061,7 +1704,7 @@
         <!-- 竞价批量应用条（v2.9：三种调价模式 + 实时试算） -->
         <div class="mt-3.5 pt-3 border-t border-slate-100">
           <div class="flex flex-wrap items-end gap-2.5">
-            <div class="text-xs font-semibold text-slate-700 pb-1.5 mr-1">⚡ 竞价批量应用</div>
+            <div class="text-xs font-semibold text-slate-700 pb-1.5 mr-1">竞价批量应用</div>
 
             <div>
               <label class="block text-[11px] font-semibold text-slate-500 mb-1">出单价基准</label>
@@ -1133,7 +1776,7 @@
         <!-- ASIN 商品投放：只在「投放产生 ASIN」维度出现 -->
         <div v-if="mtDimension === 'asin'"
              class="mt-3.5 pt-3 border-t border-slate-100 flex flex-wrap items-end gap-3">
-          <div class="text-xs font-semibold text-slate-700 pb-1.5 mr-1">🎯 ASIN 商品投放</div>
+          <div class="text-xs font-semibold text-slate-700 pb-1.5 mr-1">ASIN 商品投放</div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-500 mb-1">ASIN 竞价 (JPY)</label>
             <input type="number" min="0" v-model.number="mtAsinBid"
@@ -1176,7 +1819,7 @@
               <button @click="createManualViaApi" :disabled="!mtSelected.length || !mtTargetReady || mtCreating"
                       :title="mtBlockedReason || '直接推送到赛狐后台创建广告活动'"
                       class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-                {{ mtCreating ? '创建中…' : '⚡ 接口直推创建' }}
+                {{ mtCreating ? '创建中…' : '接口直推创建' }}
               </button>
             </div>
           </div>
@@ -1184,8 +1827,7 @@
           <!-- 定位不到商品时的明确提示：灰按钮必须给出原因和出路 -->
           <div v-if="mtTargetMode === 'row' && mtSelected.length && mtAsinMissingCount"
                class="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-            <span class="text-[11px] text-amber-900">
-              ⚠️ 勾选的 {{ mtSelected.length }} 行里有
+            <span class="text-[11px] text-amber-900">勾选的 {{ mtSelected.length }} 行里有
               <strong>{{ mtAsinMissingCount }}</strong>
               <template v-if="mtDimension === 'asin'">
                 行认不出「自己的商品」（活动名里没有可识别的父 SKU）。这些行建出来广告组里没有商品，
@@ -1237,8 +1879,7 @@
             </div>
             <button @click="resetNameTemplate"
                     class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
-                    title="恢复默认模板，并清空所有手动改过的活动名">
-              🔄 按来源活动生成
+                    title="恢复默认模板，并清空所有手动改过的活动名">按来源活动生成
             </button>
           </div>
 
@@ -1337,8 +1978,7 @@
                     </div>
                     <div v-else
                          class="mt-1 text-[10px] leading-tight text-rose-600 font-semibold cursor-help"
-                         title="活动名里认不出父 SKU，广告组会没有任何商品 —— 亚马逊会把活动标成「不完整」。请先同步该店商品库，或改用「手动选父 SKU」">
-                      ⚠ 认不出自家商品
+                         title="活动名里认不出父 SKU，广告组会没有任何商品 —— 亚马逊会把活动标成「不完整」。请先同步该店商品库，或改用「手动选父 SKU」">认不出自家商品
                     </div>
                   </template>
                   <template v-else>
@@ -1446,14 +2086,13 @@
             <div class="md:col-span-2">
               <button @click="matchCategory" :disabled="pcLoading"
                       class="w-full px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-                {{ pcLoading ? '检索中…' : '🔍 检索商品' }}
+                {{ pcLoading ? '检索中…' : '检索商品' }}
               </button>
             </div>
           </div>
-          <div v-if="pcCookieMismatch" class="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[11px] text-rose-700 leading-5">
-            ⚠️ 当前 Cookie 账号<strong>不包含「{{ pcCookieMismatch }}」</strong>。
+          <div v-if="pcCookieMismatch" class="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[11px] text-rose-700 leading-5">当前 Cookie 账号<strong>不包含「{{ pcCookieMismatch }}」</strong>。
             本地库还能检索，但往赛狐建活动会失败（没有店铺访问权限）。
-            请到「同步与 Cookie 设置」切到对应账号，或点「🔄 检测账号」重新核对。
+            请到「同步与 Cookie 设置」切到对应账号，或点「检测账号」重新核对。
           </div>
           <p class="mt-2 text-[11px] text-slate-400 leading-5">
             多个词用空格或逗号分隔，命中任意一个词即入选；只匹配日文原标题，不查中文品名。
@@ -1484,7 +2123,7 @@
               <div class="flex gap-2 md:col-span-2">
                 <button @click="saveCategory" :disabled="pcSaving || !pcName.trim()"
                         class="px-3 py-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white font-semibold rounded-lg">
-                  {{ pcSaving ? '保存中…' : '💾 保存' }}
+                  {{ pcSaving ? '保存中…' : '保存' }}
                 </button>
                 <button @click="removeCategory" :disabled="!pcCatId"
                         class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 rounded-lg">
@@ -1520,7 +2159,7 @@
                 </button>
                 <button @click="createCategoryViaApi" :disabled="!pcSelected.length || pcCreating"
                         class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-                  {{ pcCreating ? '创建中…' : '⚡ 接口直推创建' }}
+                  {{ pcCreating ? '创建中…' : '接口直推创建' }}
                 </button>
               </div>
             </div>
@@ -1700,7 +2339,7 @@
         </section>
 
         <section v-else class="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-400 text-xs leading-6">
-          还没有检索结果 —— 先选店铺、填日文标题词（例如 ちゃぶ台 座卓），再点「🔍 检索商品」。<br />
+          还没有检索结果 —— 先选店铺、填日文标题词（例如 ちゃぶ台 座卓），再点「检索商品」。<br />
           检索只看该店铺的本地商品库；商品没同步过就什么都找不到。
         </section>
 
@@ -1751,13 +2390,12 @@
           <div class="md:col-span-3">
             <button @click="acNewSearch" :disabled="acLoading || !acShopId"
                     class="w-full px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-              {{ acLoading ? '读取中…' : '🔍 拉取出单商品' }}
+              {{ acLoading ? '读取中…' : '拉取出单商品' }}
             </button>
           </div>
         </div>
-        <div v-if="acCookieMismatch" class="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[11px] text-rose-700 leading-5">
-          ⚠️ 当前 Cookie 账号<strong>不包含「{{ acCookieMismatch }}」</strong>，拉数据和创建广告都会失败。
-          请到「同步与 Cookie 设置」切到对应账号，或点「🔄 检测账号」重新核对。
+        <div v-if="acCookieMismatch" class="mt-2 px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[11px] text-rose-700 leading-5">当前 Cookie 账号<strong>不包含「{{ acCookieMismatch }}」</strong>，拉数据和创建广告都会失败。
+          请到「同步与 Cookie 设置」切到对应账号，或点「检测账号」重新核对。
         </div>
         <p v-if="acMsg" class="mt-2 text-[11px] leading-5" :class="acMsg.startsWith('拉取失败') ? 'text-rose-600' : 'text-slate-500'">{{ acMsg }}</p>
         <div v-if="acSync.synced_at" class="mt-2 flex flex-wrap items-center gap-2 text-[11px] leading-5">
@@ -1838,7 +2476,7 @@
             </button>
             <button @click="createAdCopies" :disabled="!acSelectedCampaigns.length || acCopying || !!acCookieMismatch"
                     class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm">
-              {{ acCopying ? '复制中…' : `⚡ 复制选中广告（${acSelectedCampaigns.length}）` }}
+              {{ acCopying ? '复制中…' : `复制选中广告（${acSelectedCampaigns.length}）` }}
             </button>
             <button v-if="acAutoQueue.length || acAutoBatchBusy"
                     @click="acBatchCreateAuto"
@@ -1862,7 +2500,7 @@
         </div>
 
         <div v-if="acRecentCreations.length" class="mx-4 mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[11px] text-emerald-800 leading-5">
-          <div class="font-bold">✅ 本次新增 {{ acRecentCreations.length }} 条广告，已即时标记在对应父体下面</div>
+          <div class="font-bold">本次新增 {{ acRecentCreations.length }} 条广告，已即时标记在对应父体下面</div>
           <div class="mt-0.5 break-all">
             <span v-for="(x, i) in acRecentCreations" :key="'acr' + i" class="inline-block mr-2">
               {{ x.parent_sku }} → {{ x.name }}<span v-if="i < acRecentCreations.length - 1">；</span>
@@ -2154,7 +2792,7 @@
       </section>
 
       <section v-else class="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-400 text-xs leading-6">
-        还没有出单结果 —— 先选店铺和时间范围，再点「🔍 拉取出单商品」。<br />
+        还没有出单结果 —— 先选店铺和时间范围，再点「拉取出单商品」。<br />
         已取消的订单也会列出，但销量件数按未取消订单计算。
       </section>
     </div>
@@ -2239,8 +2877,7 @@
                   </td>
                   <td v-for="d in dailyDays" :key="d"
                       class="border-b border-r border-slate-100 px-1 py-1.5 text-center tabular-nums whitespace-nowrap"
-                      :class="[metric.cellClass, isWeekend(d) ? 'bg-slate-50/60' : '']"
-                      :style="isPending(shop, d, metric.key) ? 'background:#fffbeb !important;color:#b45309 !important;font-weight:600' : ''"
+                      :class="[metric.cellClass, isWeekend(d) ? 'bg-slate-50/60' : '', isPending(shop, d, metric.key) ? 'cell-pending' : '']"
                       :title="isPending(shop, d, metric.key) ? pendingTitle(shop, d) : ''">
                     {{ dailyCellText(shop, d, metric.key) }}
                   </td>
@@ -2272,7 +2909,7 @@
       <!-- ============ 顶部资金勾稽摘要条 ============ -->
       <section class="bg-slate-800 rounded-xl px-4 py-3 text-white flex flex-wrap items-center gap-x-6 gap-y-2">
         <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold text-slate-300">💰 在途资金</span>
+          <span class="text-xs font-semibold text-slate-300">在途资金</span>
           <span class="text-lg font-bold leading-none">
             {{ finBoard && finBoard.ok ? finMoney(finBoard.in_transit) : '—' }}
             <span class="text-[11px] font-medium text-slate-400">{{ finBoard ? finBoard.currency : '' }}</span>
@@ -2293,13 +2930,11 @@
       <div class="flex gap-1 border-b border-slate-200">
         <button @click="finTab = 'month'; finV2LoadMonths()"
                 :class="['px-4 py-2 text-xs font-semibold border-b-2 -mb-px transition-colors',
-                         finTab === 'month' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700']">
-          📅 月度利润核算<span class="font-normal text-slate-400 ml-1">（算利润 / 开票）</span>
+                         finTab === 'month' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700']">月度利润核算<span class="font-normal text-slate-400 ml-1">（算利润 / 开票）</span>
         </button>
         <button @click="finTab = 'settlement'; finV2LoadSettlements()"
                 :class="['px-4 py-2 text-xs font-semibold border-b-2 -mb-px transition-colors',
-                         finTab === 'settlement' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700']">
-          🏦 结算回款对账<span class="font-normal text-slate-400 ml-1">（核对打款）</span>
+                         finTab === 'settlement' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700']">结算回款对账<span class="font-normal text-slate-400 ml-1">（核对打款）</span>
         </button>
       </div>
 
@@ -2360,11 +2995,10 @@
         <div class="ml-auto flex items-center gap-2">
           <button @click="finV2SyncMonth" :disabled="finV2Syncing || !finMonth"
                   class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
-            {{ finV2Syncing ? '同步中…' : '🔄 同步本月' }}
+            {{ finV2Syncing ? '同步中…' : '同步本月' }}
           </button>
           <button @click="finV2ExportMonths" :disabled="!finRows2.length"
-                  class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
-            ⬇ 导出
+                  class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">导出
           </button>
         </div>
       </section>
@@ -2416,11 +3050,10 @@
         <div class="ml-auto flex items-center gap-2">
           <button @click="finV2SyncSettlements" :disabled="finV2Syncing || !finSettleStart || !finSettleEnd"
                   class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
-            {{ finV2Syncing ? '同步中…' : '🔄 同步结算单' }}
+            {{ finV2Syncing ? '同步中…' : '同步结算单' }}
           </button>
           <button @click="finV2ExportSettlements" :disabled="!finSettleRows.length"
-                  class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">
-            ⬇ 导出
+                  class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm">导出
           </button>
         </div>
       </section>
@@ -2634,7 +3267,7 @@
               <tr>
                 <td colspan="19" class="px-4 py-16 text-center text-slate-400">
                   <div v-if="finV2Loading">正在读取…</div>
-                  <div v-else>这个月还没有数据，点右上角「🔄 同步本月」拉一次</div>
+                  <div v-else>这个月还没有数据，点右上角「同步本月」拉一次</div>
                 </td>
               </tr>
             </tbody>
@@ -2757,7 +3390,7 @@
               <tr>
                 <td colspan="18" class="px-4 py-16 text-center text-slate-400">
                   <div v-if="finV2Loading">正在读取…</div>
-                  <div v-else>这个区间还没有结算单，点右上角「🔄 同步结算单」拉一次</div>
+                  <div v-else>这个区间还没有结算单，点右上角「同步结算单」拉一次</div>
                 </td>
               </tr>
             </tbody>
@@ -2817,7 +3450,7 @@
           <div class="flex items-center gap-2">
             <button @click="toggleLoginPanel"
                     class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition-colors">
-              {{ showLoginPanel ? '收起' : '🔑 账号密码登录' }}
+              {{ showLoginPanel ? '收起' : '账号密码登录' }}
             </button>
             <button @click="showAddAccount = !showAddAccount"
                     class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors">
@@ -2845,7 +3478,7 @@
                    class="border border-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500">
             <button @click="startAccountLogin" :disabled="loginTask.running || !loginUsername.trim()"
                     class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
-              {{ loginTask.running ? '等待登录中…' : '🌐 打开浏览器登录' }}
+              {{ loginTask.running ? '等待登录中…' : '打开浏览器登录' }}
             </button>
           </div>
           <div class="flex items-center gap-3 mt-2 flex-wrap">
@@ -2881,8 +3514,8 @@
           </div>
           <div class="flex items-center gap-3 mt-2 flex-wrap">
             <button @click="addAccount" :disabled="!newAccountCookie.trim() || addingAccount"
-                    class="px-4 py-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
-              {{ addingAccount ? '保存并探测中…' : '💾 保存并探测店铺' }}
+                    class="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+              {{ addingAccount ? '保存并探测中…' : '保存并探测店铺' }}
             </button>
             <label class="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer select-none">
               <input type="checkbox" v-model="newAccountMerge" class="accent-blue-600">
@@ -2960,16 +3593,17 @@
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
+            <!-- 三个按钮是同一组等价选项，用同一档样式（buttons.md：用样式而非尺寸区分优先级） -->
             <button @click="syncAllAccounts('search')" :disabled="allSync.running"
-                    class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+                    class="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold rounded-lg transition-colors">
               全量同步搜索词（双维度）
             </button>
             <button @click="syncAllAccounts('product')" :disabled="allSync.running"
-                    class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+                    class="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold rounded-lg transition-colors">
               全量同步商品
             </button>
             <button @click="syncAllAccounts('both')" :disabled="allSync.running"
-                    class="px-3.5 py-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+                    class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
               全部（商品 + 搜索词）
             </button>
           </div>
@@ -3041,8 +3675,8 @@
                       class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
             <div class="flex items-center gap-3 mt-2 flex-wrap">
               <button @click="updateCookie" :disabled="!cookieStr.trim() || savingCookie"
-                      class="px-4 py-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
-                {{ savingCookie ? '保存中…' : '💾 保存 Cookie' }}
+                      class="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
+                {{ savingCookie ? '保存中…' : '保存 Cookie' }}
               </button>
               <label class="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer select-none">
                 <input type="checkbox" v-model="cookieMerge" class="accent-blue-600">
@@ -3066,7 +3700,7 @@
               <div class="mt-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <button @click="grabCookie" :disabled="grabbing"
                         class="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-                  {{ grabbing ? '抓取中…' : '🔗 从 Chrome 抓取 Cookie' }}
+                  {{ grabbing ? '抓取中…' : '从 Chrome 抓取 Cookie' }}
                 </button>
                 <p v-if="grabMsg" :class="['mt-2 text-xs', grabOk ? 'text-emerald-600' : 'text-rose-600']">{{ grabMsg }}</p>
               </div>
@@ -3084,13 +3718,12 @@
                 <span class="font-semibold text-slate-700">当前 Cookie 属于哪个赛狐账号</span>
                 <button @click="checkShopAccess" :disabled="checkingAccess"
                         class="px-2.5 py-1 border border-amber-300 bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-700 text-[11px] font-semibold rounded">
-                  {{ checkingAccess ? '检测中…' : '🔄 检测账号' }}
+                  {{ checkingAccess ? '检测中…' : '检测账号' }}
                 </button>
               </div>
               <div v-if="shopAccess && shopAccess.ok">
                 <div v-if="!shopAccess.accessible.length && shopAccess.missing.length"
-                     class="text-rose-700 font-bold">
-                  ❌ 赛狐登录已失效（Cookie 过期）：{{ shopAccess.missing.length }} 个店铺一个都读不到。
+                     class="text-rose-700 font-bold">赛狐登录已失效（Cookie 过期）：{{ shopAccess.missing.length }} 个店铺一个都读不到。
                   请用「＋ 添加账号」重新登录后再拉数据 —— 现在的广告状态、出单量都拿不到，会显示「—」。
                 </div>
                 <div v-else class="text-emerald-700">
@@ -3098,8 +3731,7 @@
                   <span class="font-medium">{{ shopAccess.accessible.map(s => s.shop_name || s.shop_id).join('、') }}</span>
                 </div>
                 <div v-if="shopAccess.accessible.length && shopAccess.missing.length"
-                     class="mt-1.5 text-rose-700 font-semibold">
-                  ⚠️ 本地库另有 {{ shopAccess.missing.length }} 个店铺不在此账号下（{{
+                     class="mt-1.5 text-rose-700 font-semibold">本地库另有 {{ shopAccess.missing.length }} 个店铺不在此账号下（{{
                     shopAccess.missing.map(s => s.shop_name || s.shop_id).join('、')
                   }}），它们的数据拉不下来。若这些店铺属于另一个赛狐账号，请重新粘贴该账号窗口里的 Cookie。
                 </div>
@@ -3117,7 +3749,7 @@
           <span>店铺列表（本地库）</span>
           <button @click="discoverShops" :disabled="discovering"
                   class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
-            {{ discovering ? '发现中…' : '🔍 自动发现店铺' }}
+            {{ discovering ? '发现中…' : '自动发现店铺' }}
           </button>
         </h2>
 
@@ -3136,14 +3768,13 @@
                 <span class="text-sm font-bold text-slate-800 truncate" :title="s.shop_name">{{ displayNameOfDbShop(s) }}</span>
                 <button @click="startEditAlias(s)"
                         class="text-[11px] text-blue-600 hover:text-blue-800 whitespace-nowrap shrink-0"
-                        title="给店铺起个名字，所有下拉框会按这个名字排序">✎ 命名</button>
+                        title="给店铺起个名字，所有下拉框会按这个名字排序">命名</button>
               </template>
               <span class="text-[10px] font-mono text-slate-400 shrink-0">{{ s.shop_id }}</span>
             </div>
             <div v-if="s.alias" class="text-[10px] text-slate-400 mb-1 truncate" :title="s.shop_name">原名：{{ s.shop_name }}</div>
             <div class="text-[10px] text-slate-400 mb-2 truncate"
-                 :title="'所属赛狐账号：' + accountLabelOfShop(s)">
-              🔑 {{ accountLabelOfShop(s) }}
+                 :title="'所属赛狐账号：' + accountLabelOfShop(s)">{{ accountLabelOfShop(s) }}
             </div>
             <div class="flex flex-wrap gap-1.5">
               <button @click="syncProducts(s.shop_id)" :disabled="!!syncingShop"
@@ -3171,7 +3802,7 @@
                  class="w-20 border border-slate-300 rounded px-2 py-1 text-xs text-right focus:outline-none focus:ring-2 focus:ring-blue-500" />
           <button @click="syncSearchTerms('')" :disabled="!!syncingShop"
                   class="ml-auto px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
-            {{ syncingShop === ':s' ? '同步中…' : `⬇ 同步全部店铺最近 ${syncDays} 天` }}
+            {{ syncingShop === ':s' ? '同步中…' : `同步全部店铺最近 ${syncDays} 天` }}
           </button>
         </div>
         <p v-if="syncMsg" class="mt-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 whitespace-pre-line">{{ syncMsg }}</p>
@@ -3254,8 +3885,7 @@
 
         <div class="mt-4 flex items-center gap-3">
           <button @click="saveSchedConfig" :disabled="schedBusy"
-                  class="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
-            💾 保存同步计划（立即生效）
+                  class="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">保存同步计划（立即生效）
           </button>
           <span v-if="schedMsg" class="text-xs text-emerald-600 font-medium">{{ schedMsg }}</span>
         </div>
@@ -3328,7 +3958,7 @@
   </div>
 
   <script>
-    const { createApp, ref, computed, nextTick } = Vue;
+    const { createApp, ref, computed, watch, nextTick } = Vue;
 
     const DEFAULT_SETTINGS = () => ({
       bidding_strategy: 'Fixed bid',
@@ -4047,17 +4677,23 @@
           children: p.children
         });
 
-        const initShop = (shop) => {
+        // 首次载入商品库仍按原逻辑全选；之后切换店铺 / 数据源时不再带回旧勾选
+        let autoLoadedOnce = false;
+        const initShop = (shop, selectAll = true) => {
           const d = allShopsData.value[shop];
           if (!d) return;
           ensureBidFields(d.products);
-          d.products.forEach(p => { p.selected = true; p.assigned_budget = Number(singleBudgetInput.value) || 100; });
+          d.products.forEach(p => {
+            p.selected = selectAll;
+            if (selectAll) p.assigned_budget = Number(singleBudgetInput.value) || 100;
+          });
           recalculateBudgets();
         };
 
         const onShopChange = () => {
+          clearAutoSelection();                  // 用户主动换店：所有店铺的旧勾选都不继承
           skuSearchKeyword.value = '';
-          initShop(selectedShop.value);
+          initShop(selectedShop.value, false);
           showToast(`已切换到店铺：${selectedShop.value}`);
         };
 
@@ -4103,7 +4739,8 @@
               return;
             }
             selectedShop.value = shopList.value[0];
-            initShop(selectedShop.value);
+            initShop(selectedShop.value, !autoLoadedOnce);
+            autoLoadedOnce = true;
             const total = shopList.value.reduce((s, k) => s + allShopsData.value[k].total_parents, 0);
             showToast(`解析完成：${shopList.value.length} 个店铺 / ${total} 个父体`);
           } catch (e) {
@@ -4125,6 +4762,7 @@
         /* ============ 数据加载：本地商品库（v2.0 新增） ============ */
         const loadShopFromDB = async (sid) => {
           if (!sid) return;
+          clearAutoSelection();   // 切换数据源：旧勾选先作废，首次载入仍由 initShop 全选
           error.value = '';
           loading.value = true;
           loadingDb.value = true;
@@ -4154,7 +4792,8 @@
             shopList.value = Object.keys(allShopsData.value);
             selectedShop.value = keys[0];
             dataSource.value = 'db';
-            initShop(selectedShop.value);
+            initShop(selectedShop.value, !autoLoadedOnce);
+            autoLoadedOnce = true;
             // 异步读取「哪些父体已经开过广告」，不阻塞商品列表渲染
             loadAdCoverage(selectedShop.value, sid);
             // 异步读取「出单量 / 历史广告花费」，同样不阻塞
@@ -4732,7 +5371,7 @@
               : `全量同步完成：${s.accounts || 0} 个账号 / ${s.rows || 0} 条结果 / ${s.errors || 0} 条提示`
                 + (errs.length
                   ? '\n' + errs.slice(0, 8).map(e =>
-                      `⚠️ ${e.account_label ? '[' + e.account_label + '] ' : ''}${e.error}`).join('\n')
+                      `${e.account_label ? '[' + e.account_label + '] ' : ''}${e.error}`).join('\n')
                   : '');
             await loadAccounts();
             await checkCookie();
@@ -4790,7 +5429,7 @@
                 + `${s.accounts || 0} 个账号 / ${s.rows || 0} 条结果 / ${s.errors || 0} 条提示`
                 + (errs.length
                   ? '\n' + errs.slice(0, 8).map(e =>
-                      `⚠️ ${e.account_label ? '[' + e.account_label + '] ' : ''}${e.error}`).join('\n')
+                      `${e.account_label ? '[' + e.account_label + '] ' : ''}${e.error}`).join('\n')
                   : '');
             await loadAccounts();
             await loadDbShops();
@@ -4975,7 +5614,7 @@
             syncMsg.value =
               `搜索词同步完成：${rs.length} 条结果，入库 搜索词 ${kw} 条 / 投放ASIN ${asin} 条\n` +
               rs.map(r => r.error
-                ? `⚠️ ${r.error}`
+                ? `${r.error}`
                 : `${r.shop_name || r.shop_id || ''} ${r.report_date || ''} → 搜索词 ${r.search_terms_inserted ?? r.inserted ?? 0} 条 / 投放ASIN ${r.asin_rows_inserted ?? 0} 条`
               ).join('\n');
             showToast(errs.length
@@ -5081,6 +5720,7 @@
           }
         };
         const onDimensionChange = () => {
+          clearManualSelection();
           mtNameOverrides.value = {};
           mtRows.value = [];
           mtTotal.value = 0;
@@ -5183,7 +5823,7 @@
         };
         /* 这一行建活动时，广告组里到底放哪些「自己的商品」。
 
-           ⚠️ 「投放产生 ASIN」维度里，ASIN 列是**被投放的 ASIN**（多半是对手的），
+            「投放产生 ASIN」维度里，ASIN 列是**被投放的 ASIN**（多半是对手的），
            不是自己的商品。以前直接拿它当 Product Ad 发出去，结果 products[].sku
            是空的（mskuOf 在自家商品库里当然查不到对手的 ASIN），广告组里一个商品
            都没有 → 亚马逊判 CAMPAIGN_INCOMPLETE（不完整）。实测那两个新建活动
@@ -5578,6 +6218,7 @@
         // 和店铺也不生效。现在合并成一个按钮，同步范围严格跟随上面两个日期框。
         const queryAndSync = async () => {
           if (mtSyncing.value) return;
+          clearManualSelection();   // 重新拉取数据：旧勾选不再有效
           const sid = mtShopId.value || '';
           const start = mtStartDate.value || '';
           const end = mtEndDate.value || '';
@@ -5614,9 +6255,9 @@
                   + (d.healed ? `；已补全 ${d.healed} 天缺失的 ASIN` : '');
               const stillMissing = rs.reduce((s, r) => s + Number(r.asin_missing || 0), 0);
               if (stillMissing) {
-                mtSyncMsg.value += `\n⚠️ 仍有 ${stillMissing} 条没有 ASIN（商品映射没拉全），可点「补全 ASIN」重试`;
+                mtSyncMsg.value += `\n 仍有 ${stillMissing} 条没有 ASIN（商品映射没拉全），可点「补全 ASIN」重试`;
               }
-              if (errs.length) mtSyncMsg.value += '\n' + errs.slice(0, 3).map(r => '⚠️ ' + (r.error || '')).join('\n');
+              if (errs.length) mtSyncMsg.value += '\n' + errs.slice(0, 3).map(r => '' + (r.error || '')).join('\n');
             }
             await loadSearchTerms();
           } catch (e) {
@@ -6000,6 +6641,7 @@
         };
 
         const onCategoryChange = () => {
+          clearPcSelection();
           const c = pcCats.value.find(x => x.id === pcCatId.value);
           applyCategoryFields(c || null);
           pcRows.value = [];
@@ -6069,6 +6711,7 @@
         };
 
         const onPcShopChange = () => {
+          clearPcSelection();
           pcRows.value = [];
           pcMsg.value = '';
           pcFilter.value = '';
@@ -6077,6 +6720,7 @@
         const matchCategory = async () => {
           if (!pcShopId.value) { showToast('请先选择店铺'); return; }
           if (!pcTitleTerms.value.trim()) { showToast('请填日文标题词，例如 ちゃぶ台 座卓'); return; }
+          clearPcSelection();   // 重新检索：旧勾选不再有效
           pcLoading.value = true;
           pcMsg.value = '';
           try {
@@ -6458,12 +7102,14 @@
           acExpanded.value = { ...acExpanded.value, [parent]: !acExpanded.value[parent] };
         };
         const acNewSearch = async () => {
+          clearAdCopySelection();   // 重新检索：旧勾选 / 展开 / 批量队列全部作废
           acRecentCreations.value = [];
           acFailures.value = [];
           await loadAdCopy();
         };
         const acRefreshStatus = async () => {
           // 手动同步赛狐：跳过本地快照；保留本次复制提示，失败由 loadAdCopy 弹 toast。
+          clearAdCopySelection();   // 重新拉取数据：旧勾选 / 展开 / 批量队列全部作废
           await loadAdCopy(false, true);
         };
         const toggleAcParent = (r) => {
@@ -7099,7 +7745,7 @@
               finRateInput.value = withRate ? withRate.exchange_rate : '';
             }
             if (!finRows.value.length) {
-              finMsg.value = '这个周期还没有数据。点右上角「🔄 一键批量同步」从赛狐拉一次。';
+              finMsg.value = '这个周期还没有数据。点右上角「一键批量同步」从赛狐拉一次。';
             }
           } catch (e) {
             finRows.value = []; finTotal.value = null;
@@ -7582,8 +8228,1198 @@
           } catch (e) { /* 用默认月份 */ }
         };
 
+        // =====================================================================
+        // 产品总览（v2.25）
+        // 一个父体一行：资料来自本地库，经营数据来自赛狐「产品分析」一次请求。
+        // =====================================================================
+        const boardPeriods = [
+          { key: 'today', label: '今天' },
+          { key: 'yesterday', label: '昨天' },
+          { key: 'last7', label: '近 7 天' },
+          { key: 'last30', label: '近 30 天' },
+          { key: 'this_month', label: '本月' },
+          { key: 'last_month', label: '上月' },
+          { key: 'last180', label: '近半年' },
+          { key: 'ytd', label: '本年' },
+        ];
+
+        // 表头列定义：key 必须和表体 <td> 顺序一致
+        const boardColumns = [
+          { key: 'ad_cost', label: '广告花费', align: 'right', tip: '区间内 SP+SB+SD 广告花费合计' },
+          { key: 'qty', label: '销量', align: 'right', tip: '按下单日期统计，含未发货、不含已取消' },
+          { key: 'yday_cost', label: '昨日花费', align: 'right', tip: '昨天的广告花费' },
+          { key: 'today_cost', label: '今日花费', align: 'right', tip: '今天的广告花费（当天数据可能还没跑完）' },
+          { key: 'profit', label: '毛利 / 毛利率', align: 'right', tip: '赛狐口径：销售额 − 广告花费 − 平台佣金 / 配送费（不含采购成本、头程）。点行内「成本」可再扣自己的采购成本' },
+          { key: 'ad_cost_on', label: '开启花费', align: 'right', tip: '只算现在还开着（已开启）的广告活动在本区间的花费；已暂停、已归档的不算。和左边毛利一起看：毛利是整段累计，这列才是现在还在往外花的钱' },
+          { key: 'sales', label: '销售额', align: 'right', tip: '报表口径；报表没给时按当前售价 × 销量估算' },
+          { key: 'ad_total', label: '广告活动', align: 'center', tip: '已开启的广告活动条数；下面一行是自动 / 手动各几条。点表头排序，0 条的会排在最前或最后' },
+        ];
+
+        // ---- 列宽：表头可拖动，拖完记到 localStorage，下次打开还是这个宽度 ----
+        const BOARD_COL_DEFAULTS = {
+          _check: 34, _expand: 28, status: 62, image: 56, asin: 132, title: 260,
+          ad_cost: 96, qty: 64, yday_cost: 86, today_cost: 86, profit: 104,
+          ad_cost_on: 100, sales: 96, ad_total: 104, _action: 92,
+        };
+        const boardColWidths = ref((() => {
+          try {
+            const saved = JSON.parse(localStorage.getItem('boardColWidths') || '{}');
+            return { ...BOARD_COL_DEFAULTS, ...(saved || {}) };
+          } catch (e) {
+            return { ...BOARD_COL_DEFAULTS };
+          }
+        })());
+        const boardColWidth = (key) => boardColWidths.value[key] || 96;
+        const boardColList = computed(() => {
+          const head = [
+            { key: '_check', label: '' },
+            { key: '_expand', label: '' },
+            { key: 'status', label: '状态' },
+            { key: 'image', label: '图片' },
+            { key: 'asin', label: 'ASIN / MSKU' },
+            { key: 'title', label: '品名',
+              tip: '优先显示广告活动名里的品名（运营手打的，比商品库的机翻标题准）；没有活动名时用商品库标题' },
+          ];
+          const mid = boardColumns.map(c => ({ ...c, sortable: true }));
+          return [...head, ...mid, { key: '_action', label: '操作' }];
+        });
+        // 品名：活动名里的品名优先，没有就退回商品库标题
+        const boardTitleOf = (r) => r.campaign_title || r.title || r.parent_sku || '';
+        const boardTitleTip = (r) => {
+          const parts = [];
+          if (r.campaign_title) parts.push('品名（来自广告活动名）：' + r.campaign_title);
+          if (r.title && r.title !== r.campaign_title) parts.push('商品库品名：' + r.title);
+          if (r.raw_title) parts.push('日文原标题：' + r.raw_title);
+          return parts.join('\n');
+        };
+        const boardTableWidth = computed(
+          () => boardColList.value.reduce((s, c) => s + boardColWidth(c.key), 0)
+        );
+        const boardResetColWidths = () => {
+          boardColWidths.value = { ...BOARD_COL_DEFAULTS };
+          try { localStorage.removeItem('boardColWidths'); } catch (e) { /* 忽略 */ }
+        };
+        const boardResetColWidth = (key) => {
+          boardColWidths.value = {
+            ...boardColWidths.value,
+            [key]: BOARD_COL_DEFAULTS[key] || 96,
+          };
+          try {
+            localStorage.setItem('boardColWidths', JSON.stringify(boardColWidths.value));
+          } catch (e) { /* 忽略 */ }
+        };
+        const boardStartResize = (ev, key) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const startX = ev.clientX;
+          const startW = boardColWidth(key);
+          const move = (e) => {
+            const w = Math.max(44, Math.min(640, startW + (e.clientX - startX)));
+            boardColWidths.value = { ...boardColWidths.value, [key]: w };
+          };
+          const up = () => {
+            window.removeEventListener('mousemove', move);
+            window.removeEventListener('mouseup', up);
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            try {
+              localStorage.setItem('boardColWidths', JSON.stringify(boardColWidths.value));
+            } catch (e) { /* 隐私模式下写不进去，忽略 */ }
+          };
+          window.addEventListener('mousemove', move);
+          window.addEventListener('mouseup', up);
+          document.body.style.cursor = 'col-resize';
+          document.body.style.userSelect = 'none';
+        };
+
+        // ---- 词库建议：拿广告活动名里的品名反查本地词库 ----
+        const dictPanel = ref(false);
+        const dictLoading = ref(false);
+        const dictApplying = ref(false);
+        const dictRows = ref([]);
+        const dictPicks = ref([]);
+        const dictSummary = ref(null);
+        const dictMsg = ref('');
+        const dictMsgOk = ref(false);
+        const dictSelectedCount = computed(
+          () => dictRows.value.filter(r => r.selected && r.ja.trim() && r.zh.trim()).length
+        );
+        const dictAllSelected = computed(
+          () => dictRows.value.length > 0 && dictRows.value.every(r => r.selected)
+        );
+        const dictToggleAll = (val) => {
+          dictRows.value = dictRows.value.map(r => ({ ...r, selected: !!val }));
+        };
+        const dictSelectKind = (kind) => {
+          dictRows.value = dictRows.value.map(r => ({
+            ...r,
+            selected: kind === 'missing' ? r.kind === 'missing' : false,
+          }));
+        };
+        const loadDictSuggest = async () => {
+          if (!boardShopId.value || dictLoading.value) return;
+          dictLoading.value = true;
+          dictMsg.value = '';
+          dictMsgOk.value = false;
+          try {
+            const res = await fetch('/api/dictionary/suggest?shop_id='
+              + encodeURIComponent(boardShopId.value));
+            const d = await res.json();
+            if (!res.ok || !d.ok) {
+              dictMsg.value = d.detail || d.error || '词库建议读取失败';
+              dictPanel.value = true;
+              dictRows.value = [];
+              return;
+            }
+            dictRows.value = (d.suggestions || []).map(s => ({
+              ...s, selected: s.kind === 'missing',
+            }));
+            dictPicks.value = d.picks || [];
+            dictSummary.value = d.summary || null;
+            dictPanel.value = true;
+            if (!dictRows.value.length) {
+              dictMsg.value = '词库跟活动名对得上，没有需要改的';
+              dictMsgOk.value = true;
+            }
+          } catch (e) {
+            dictMsg.value = '词库建议读取失败：' + (e && e.message ? e.message : e);
+            dictPanel.value = true;
+          } finally {
+            dictLoading.value = false;
+          }
+        };
+        const applyDictSuggest = async () => {
+          if (dictApplying.value) return;
+          const picked = dictRows.value.filter(r => r.selected && r.ja.trim() && r.zh.trim());
+          if (!picked.length) {
+            dictMsg.value = '没有勾选任何词条';
+            dictMsgOk.value = false;
+            return;
+          }
+          dictApplying.value = true;
+          dictMsg.value = '';
+          dictMsgOk.value = false;
+          try {
+            const res = await fetch('/api/dictionary/suggest/apply', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: boardShopId.value,
+                refresh_names: true,
+                entries: picked.map(r => ({ ja: r.ja.trim(), zh: r.zh.trim() })),
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok || !d.ok) {
+              dictMsg.value = d.detail || d.error || '导入失败';
+              return;
+            }
+            const done = new Set(picked.map(r => r.ja.trim()));
+            dictRows.value = dictRows.value.filter(r => !done.has(r.ja.trim()));
+            dictMsg.value = `已导入 ${d.imported} 条词，刷新了 ${d.names_updated} 个父体的品名`;
+            dictMsgOk.value = true;
+            // 品名变了要重载表格；广告状态走服务端缓存，不会重新等一分钟
+            await loadBoard();
+          } catch (e) {
+            dictMsg.value = '导入失败：' + (e && e.message ? e.message : e);
+          } finally {
+            dictApplying.value = false;
+          }
+        };
+
+        const boardShopId = ref('');
+        const boardPreset = ref('last30');
+        const boardStart = ref('');
+        const boardEnd = ref('');
+        const boardCustom = ref(false);
+        const boardRows = ref([]);
+        const boardLoading = ref(false);
+        const boardCovLoading = ref(false);
+        const boardCovAuto = ref(false);
+        const boardCoverageLoaded = ref(false);
+        // 自动同步广告状态（默认开）。只同步当前选中的店铺，别的店铺一个请求都不发。
+        const boardAutoSync = ref((() => {
+          try {
+            if (window.__noAutoAdSync) return false;
+            return localStorage.getItem('boardAutoSync') !== '0';
+          } catch (e) {
+            return true;
+          }
+        })());
+        const boardAutoTried = {};
+        watch(boardAutoSync, (v) => {
+          try { localStorage.setItem('boardAutoSync', v ? '1' : '0'); } catch (e) { /* 忽略 */ }
+          if (v) maybeAutoSyncCoverage();
+        });
+        const boardError = ref('');
+        const boardWarnings = ref([]);
+        const boardSummary = ref(null);
+        const boardPeriod = ref(null);
+        const boardGeneratedAt = ref('');
+        const boardCached = ref(false);
+        const boardKeyword = ref('');
+        const boardStatus = ref('');
+        const boardAdFilter = ref('');
+        const boardQuick = ref('all');
+        const boardSortKey = ref('ad_cost');
+        const boardSortDesc = ref(true);
+        const boardSelected = ref([]);
+        // 展开行：{父SKU: true}、{父SKU: [活动]}、{父SKU: 加载中}
+        const boardExpanded = ref({});
+        const boardCampaigns = ref({});
+        // 全店活动明细：进店铺就后台同步一次，展开行直接用本地数据
+        const boardCampaignsAll = ref({});
+        const boardDetailLoading = ref(false);
+        const boardDetailAt = ref('');
+        const boardCampaignLoading = ref({});
+        // 活动级勾选：只存 campaign_id，跨父体共用一份
+        const boardCampaignSelected = ref([]);
+        const boardBusy = ref(false);
+        const boardMsg = ref('');
+        // 毛利默认用赛狐算好的；点「成本」才展开单件成本输入框（按父SKU记）
+        const boardCostEdit = ref({});
+
+        // 金额：整数不显示小数，带小数的保留两位（日元没有分，但广告花费常有小数）
+        const money = (v) => {
+          const n = Number(v || 0);
+          if (!Number.isFinite(n)) return '—';
+          return n.toLocaleString('ja-JP', {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
+          });
+        };
+        const pct = (v) => (v === null || v === undefined) ? '—' : (Number(v) * 100).toFixed(1) + '%';
+
+        const boardQuickList = computed(() => {
+          const rows = boardRows.value;
+          // 两个维度交叉：有没有销量 × 广告在跑 / 已全暂停 / 从没开过。
+          // ad_state 未读取时是 null，此时只按「有没有花费」粗分，读完后自动细分。
+          // 「销量 0」分两种：从没出过单，和出过单但取消了。后者不该混进
+          // 「零单还在烧」—— 用户说得对：他出过单，就不是 0 单那一类。
+          const cancelledOnly = (r) => r.qty <= 0 && (r.cancelled || 0) > 0;
+          const noSale = (r) => r.qty <= 0 && !cancelledOnly(r);
+          const spent = (r) => r.ad_cost > 0;
+          const running = (r) => r.ad_state === 'enabled';
+          const stopped = (r) => r.ad_state === 'paused';
+          const never = (r) => r.ad_state === 'none';
+          return [
+            { key: 'all', label: '全部', count: rows.length },
+            { key: 'burn', label: '零单还在烧',
+              count: rows.filter(r => noSale(r) && spent(r) && !stopped(r) && !never(r)).length,
+              tip: '没出单、广告还在跑 —— 这批是该关的。没读广告状态时，已暂停的也会先算进来' },
+            { key: 'burn_off', label: '零单·已关',
+              count: rows.filter(r => noSale(r) && spent(r) && stopped(r)).length,
+              tip: '没出单，但广告已经全部暂停 —— 处理过了，不用再动' },
+            { key: 'burn_none', label: '零单·没开过',
+              count: rows.filter(r => noSale(r) && never(r)).length,
+              tip: '没出单，也从来没开过广告 —— 新品没推，或者该清货了' },
+            { key: 'cancel', label: '有取消单',
+              count: rows.filter(cancelledOnly).length,
+              tip: '出过单但买家取消了，按亚马逊口径不算销量 —— 和「从没出过单」分开看' },
+            { key: 'idle_ad', label: '有单未开广告',
+              count: rows.filter(r => !noSale(r) && (stopped(r) || never(r))).length,
+              tip: '有销量但广告没在跑 —— 最值得开广告放量的一批' },
+            { key: 'hot', label: '出单 ≥ 2', count: rows.filter(r => r.orders >= 2).length,
+              tip: '重复出单，复制广告放量的候选' },
+            { key: 'high_acos', label: 'ACOS > 30%',
+              count: rows.filter(r => r.acos !== null && r.acos > 0.3).length,
+              tip: '广告花得多、赚得少，该优化关键词或降价' },
+          ];
+        });
+
+        const boardFiltered = computed(() => {
+          let rows = boardRows.value;
+          const kw = boardKeyword.value.trim().toLowerCase();
+          if (kw) {
+            rows = rows.filter(r => {
+              const hay = [r.parent_sku, r.parent_asin, r.msku, r.title,
+                           r.campaign_title, r.raw_title]
+                .join(' ').toLowerCase();
+              return hay.includes(kw);
+            });
+          }
+          if (boardStatus.value === 'sale') rows = rows.filter(r => r.status_label === '在售');
+          else if (boardStatus.value === 'stop') rows = rows.filter(r => r.status_label !== '在售');
+          if (boardAdFilter.value === 'on') rows = rows.filter(r => r.ad_enabled === true);
+          else if (boardAdFilter.value === 'off') rows = rows.filter(r => r.ad_enabled === false);
+
+          switch (boardQuick.value) {
+            case 'burn':
+              rows = rows.filter(r => r.qty <= 0 && !(r.cancelled > 0) && r.ad_cost > 0 &&
+                                      r.ad_state !== 'paused' && r.ad_state !== 'none'); break;
+            case 'burn_off':
+              rows = rows.filter(r => r.qty <= 0 && !(r.cancelled > 0) && r.ad_cost > 0 &&
+                                      r.ad_state === 'paused'); break;
+            case 'burn_none':
+              rows = rows.filter(r => r.qty <= 0 && !(r.cancelled > 0) && r.ad_state === 'none'); break;
+            case 'cancel':
+              rows = rows.filter(r => r.qty <= 0 && (r.cancelled || 0) > 0); break;
+            case 'zero': rows = rows.filter(r => r.qty <= 0 && !(r.cancelled > 0)); break;
+            case 'hot': rows = rows.filter(r => r.orders >= 2); break;
+            case 'high_acos': rows = rows.filter(r => r.acos !== null && r.acos > 0.3); break;
+            case 'idle_ad':
+              rows = rows.filter(r => (r.qty > 0 || r.cancelled > 0) &&
+                                      (r.ad_state === 'paused' || r.ad_state === 'none')); break;
+            default: break;
+          }
+
+          const key = boardSortKey.value;
+          const dir = boardSortDesc.value ? -1 : 1;
+          return [...rows].sort((a, b) => {
+            const av = a[key];
+            const bv = b[key];
+            // 空值（没成本算不出毛利、没读广告状态）永远沉底，不管正序倒序
+            if (av === null || av === undefined) return 1;
+            if (bv === null || bv === undefined) return -1;
+            if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+            return String(av).localeCompare(String(bv), 'zh-CN') * dir;
+          });
+        });
+
+        const boardAllSelected = computed(() => {
+          const rows = boardFiltered.value;
+          return rows.length > 0 && rows.every(r => boardSelected.value.includes(r.parent_sku));
+        });
+
+        const boardSortIcon = (key) => {
+          if (boardSortKey.value !== key) return '↕';
+          return boardSortDesc.value ? '↓' : '↑';
+        };
+
+        const clearBoardSelection = () => {
+          boardSelected.value = [];
+          boardCampaignSelected.value = [];
+        };
+
+        const boardSortBy = (key) => {
+          if (boardSortKey.value === key) boardSortDesc.value = !boardSortDesc.value;
+          else { boardSortKey.value = key; boardSortDesc.value = true; }
+        };
+
+        const boardToggleAll = () => {
+          if (boardAllSelected.value) {
+            const visible = new Set(boardFiltered.value.map(r => r.parent_sku));
+            boardSelected.value = boardSelected.value.filter(k => !visible.has(k));
+          } else {
+            const set = new Set(boardSelected.value);
+            boardFiltered.value.forEach(r => set.add(r.parent_sku));
+            boardSelected.value = [...set];
+          }
+        };
+
+        const boardToggleRow = (sku) => {
+          const i = boardSelected.value.indexOf(sku);
+          if (i >= 0) boardSelected.value.splice(i, 1);
+          else boardSelected.value.push(sku);
+        };
+
+        // ---- 展开：按需拉这个父体的广告活动 ----
+        // 明细同步完就把「开启花费」补进主表：主表接口没带明细（降级 / 老缓存）时兜底
+        const boardApplyCampaignSpend = () => {
+          const by = boardCampaignsAll.value || {};
+          if (!Object.keys(by).length) return;
+          boardRows.value = boardRows.value.map(r => {
+            if (r.ad_cost_on !== null && r.ad_cost_on !== undefined) return r;
+            const list = by[r.parent_sku];
+            if (!Array.isArray(list)) return r;
+            const cost = list.reduce(
+              (s, c) => s + (c.state === 'enabled' && !c.shared ? (Number(c.ad_cost) || 0) : 0),
+              0
+            );
+            return { ...r, ad_cost_on: Math.round(cost * 100) / 100 };
+          });
+        };
+        // 全店活动明细：一次拉完按父体存本地，展开行秒开，不再逐行等接口
+        const loadBoardCampaignsAll = async (force = false) => {
+          if (!boardShopId.value || boardDetailLoading.value) return;
+          boardDetailLoading.value = true;
+          try {
+            const q = new URLSearchParams({
+              shop_id: boardShopId.value,
+              preset: boardPreset.value,
+              refresh: force ? '1' : '0',
+            });
+            if (boardCustom.value && boardStart.value && boardEnd.value) {
+              q.set('start', boardStart.value);
+              q.set('end', boardEnd.value);
+            }
+            const res = await fetch('/api/product-board/campaigns-all?' + q.toString());
+            const d = await res.json();
+            if (!res.ok || !d.ok) throw new Error(d.detail || d.error || '读取失败');
+            boardCampaignsAll.value = d.by_parent || {};
+            boardDetailAt.value = String(d.generated_at || '').replace('T', ' ').slice(0, 16);
+            // 明细更新了，旧的展开内容作废
+            boardCampaigns.value = {};
+            boardApplyCampaignSpend();
+          } catch (e) {
+            // 明细拉不到不算致命：展开行会自动退回逐行读取
+            boardDetailAt.value = '';
+          } finally {
+            boardDetailLoading.value = false;
+          }
+        };
+
+        // 用「刚拿到的活动列表」修正主表那一行。服务端覆盖率有 10 分钟缓存，
+        // 用户刚在赛狐后台暂停完，缓存里还是「在跑」，不修就一直挂在零单还在烧。
+        const boardHealRowFromCampaigns = (sku, list) => {
+          if (!list || !list.length) return;
+          const on = list.filter(c => c.state === 'enabled');
+          const i = boardRows.value.findIndex(r => r.parent_sku === sku);
+          if (i < 0) return;
+          const r = { ...boardRows.value[i] };
+          r.ad_total = on.length;
+          r.auto_count = on.filter(c => c.targeting_type === 'auto').length;
+          r.manual_count = on.filter(c => c.targeting_type === 'manual').length;
+          r.other_count = on.length - r.auto_count - r.manual_count;
+          r.ad_enabled = on.length > 0;
+          r.ad_state = on.length > 0 ? 'enabled' : 'paused';
+          r.business_count = 0;
+          r.campaigns = on.slice(0, 3).map(c => c.name);
+          // 开启花费跟着活动列表一起改：刚暂停的那条不再算进「还在花」；
+          // 大杂烩活动（shared）花费不按父体拆，也不计
+          r.ad_cost_on = Math.round(
+            on.filter(c => !c.shared)
+              .reduce((s, c) => s + (Number(c.ad_cost) || 0), 0) * 100
+          ) / 100;
+          boardRows.value.splice(i, 1, r);
+        };
+
+        const boardToggleExpand = async (row) => {
+          const sku = row.parent_sku;
+          const next = !boardExpanded.value[sku];
+          boardExpanded.value = { ...boardExpanded.value, [sku]: next };
+          if (!next) return;
+          if (boardCampaigns.value[sku] || boardCampaignLoading.value[sku]) return;
+
+          // 全店活动明细已经同步到本地：展开直接用，秒开、不再逐行打接口
+          const local = boardCampaignsAll.value[sku];
+          if (Array.isArray(local)) {
+            boardCampaigns.value = { ...boardCampaigns.value, [sku]: local };
+            boardHealRowFromCampaigns(sku, local);
+            return;
+          }
+
+          boardCampaignLoading.value = { ...boardCampaignLoading.value, [sku]: true };
+          try {
+            const q = new URLSearchParams({
+              shop_id: boardShopId.value,
+              parent_sku: sku,
+              start: boardPeriod.value ? boardPeriod.value.start : '',
+              end: boardPeriod.value ? boardPeriod.value.end : '',
+            });
+            const res = await fetch('/api/product-board/campaigns?' + q.toString());
+            const d = await res.json();
+            if (!res.ok || !d.ok) throw new Error(d.detail || d.error || '读取失败');
+            const list = d.campaigns || [];
+            boardCampaigns.value = { ...boardCampaigns.value, [sku]: list };
+            boardHealRowFromCampaigns(sku, list);
+          } catch (e) {
+            boardCampaigns.value = { ...boardCampaigns.value, [sku]: [] };
+            showToast('读取广告活动失败：' + (e && e.message ? e.message : e));
+          } finally {
+            boardCampaignLoading.value = { ...boardCampaignLoading.value, [sku]: false };
+          }
+        };
+
+        const boardToggleCampaign = (c) => {
+          const i = boardCampaignSelected.value.indexOf(c.campaign_id);
+          if (i >= 0) boardCampaignSelected.value.splice(i, 1);
+          else boardCampaignSelected.value.push(c.campaign_id);
+        };
+
+        const boardParentCampaignsAllSelected = (sku) => {
+          const list = (boardCampaigns.value[sku] || []).filter(c => c.state === 'enabled');
+          return list.length > 0
+            && list.every(c => boardCampaignSelected.value.includes(c.campaign_id));
+        };
+
+        const boardToggleParentCampaigns = (sku) => {
+          const list = (boardCampaigns.value[sku] || []).filter(c => c.state === 'enabled');
+          const next = !boardParentCampaignsAllSelected(sku);
+          const set = new Set(boardCampaignSelected.value);
+          list.forEach(c => { if (next) set.add(c.campaign_id); else set.delete(c.campaign_id); });
+          boardCampaignSelected.value = [...set];
+        };
+
+        // 勾选的活动 id（亚马逊 campaignId），暂停接口直接用这个
+        const boardPickedCampaignIds = () => [...boardCampaignSelected.value];
+
+        const boardQuery = (extra = {}) => {
+          const q = new URLSearchParams({ shop_id: boardShopId.value, preset: boardPreset.value });
+          if (boardCustom.value && boardStart.value && boardEnd.value) {
+            q.set('start', boardStart.value);
+            q.set('end', boardEnd.value);
+          }
+          // 已经读过广告状态就带上，重载表格（换区间、导完词库）不会把
+          // 「广告活动」列冲成空的 —— 服务端有 10 分钟缓存，不会重新等一分钟
+          if (boardCoverageLoaded.value) q.set('coverage', '1');
+          Object.keys(extra).forEach(k => q.set(k, extra[k]));
+          return q.toString();
+        };
+
+        const loadBoard = async (refresh = false) => {
+          if (!boardShopId.value) return;
+          boardLoading.value = true;
+          boardError.value = '';
+          boardWarnings.value = [];
+          try {
+            const qs = boardQuery(refresh ? { refresh: '1' } : {});
+            const res = await fetch('/api/product-board/rows?' + qs);
+            const d = await res.json();
+            if (!res.ok) {
+              boardError.value = d.detail || `读取失败（HTTP ${res.status}）`;
+              boardRows.value = [];
+              boardSummary.value = null;
+              return;
+            }
+            if (!d.ok) {
+              boardError.value = d.error || '读取失败';
+              boardRows.value = [];
+              boardSummary.value = null;
+              return;
+            }
+            boardRows.value = d.rows || [];
+            boardSummary.value = d.summary || null;
+            boardPeriod.value = d.period || d.range || null;
+            boardWarnings.value = d.warnings || [];
+            boardGeneratedAt.value = String(d.generated_at || '').replace('T', ' ').slice(0, 16);
+            boardCached.value = !!d.cached;
+            // 明细已经同步过：把「开启花费」补上（接口没带明细时也不空着）
+            boardApplyCampaignSpend();
+            // 数据换了，展开的活动列表与活动级勾选都作废
+            boardCampaigns.value = {};
+            boardExpanded.value = {};
+            boardCampaignSelected.value = [];
+          } catch (e) {
+            boardError.value = '读取失败：' + (e && e.message ? e.message : e);
+          } finally {
+            boardLoading.value = false;
+          }
+        };
+
+        // 广告开启状态单独拉：要翻全店活动，慢，不能跟主表绑在一起。
+        // force=true 时跳过服务端 10 分钟缓存 —— 用户在赛狐后台手动暂停后，
+        // 缓存里还是「在跑」，不强制刷新就会一直显示旧的分类。
+        const loadBoardCoverage = async (force = false, auto = false) => {
+          if (!boardShopId.value || boardCovLoading.value) return;
+          // 手动点「刷新广告状态」= 广告状态和活动明细一起重拉
+          if (force) loadBoardCampaignsAll(true);
+          boardCovLoading.value = true;
+          boardCovAuto.value = !!auto;
+          boardError.value = '';
+          try {
+            const res = await fetch('/api/product-board/rows?'
+              + boardQuery(force ? { coverage: '1', refresh: '1' } : { coverage: '1' }));
+            const d = await res.json();
+            if (!res.ok || !d.ok) {
+              boardError.value = d.detail || d.error || '读取广告状态失败';
+              return;
+            }
+            const bySku = {};
+            (d.rows || []).forEach(r => { bySku[r.parent_sku] = r; });
+            boardRows.value = boardRows.value.map(r => {
+              const n = bySku[r.parent_sku];
+              if (!n) return r;
+              return {
+                ...r,
+                ad_state: n.ad_state, ad_enabled: n.ad_enabled,
+                auto_count: n.auto_count, manual_count: n.manual_count,
+                other_count: n.other_count, ad_total: n.ad_total,
+                business_count: n.business_count, campaigns: n.campaigns,
+                // 广告状态是带着活动名一起拉回来的，品名也跟着换成活动名里的那个
+                campaign_title: n.campaign_title || '',
+                // 开启花费：主表这次没算（明细拉不到）就保留上一次的数，别冲成空
+                ad_cost_on: (n.ad_cost_on === null || n.ad_cost_on === undefined)
+                  ? r.ad_cost_on : n.ad_cost_on,
+              };
+            });
+            boardCoverageLoaded.value = true;
+            if ((d.warnings || []).length) boardWarnings.value = d.warnings;
+          } catch (e) {
+            boardError.value = '读取广告状态失败：' + (e && e.message ? e.message : e);
+          } finally {
+            boardCovLoading.value = false;
+            boardCovAuto.value = false;
+          }
+        };
+
+        // 进店铺：广告状态 + 全店活动明细一起后台同步（都只同步当前店铺）
+        const maybeSyncBoardData = async () => {
+          if (!boardShopId.value) return;
+          loadBoardCampaignsAll(false);
+          await maybeAutoSyncCoverage();
+        };
+
+        // 进到某个店铺就自动把这个店铺的广告状态同步好（只同步当前店铺）。
+        // 一个成熟店铺要拉 3000+ 条活动，所以放后台跑、不挡表格；
+        // 同一个店铺一个会话只自动同步一次，用户手动点「刷新」才重拉。
+        const maybeAutoSyncCoverage = async () => {
+          const shop = boardShopId.value;
+          if (!boardAutoSync.value || !shop) return;
+          if (boardCoverageLoaded.value || boardCovLoading.value) return;
+          if (boardAutoTried[shop]) return;
+          boardAutoTried[shop] = true;
+          await loadBoardCoverage(false, true);
+        };
+
+        const onBoardShopChange = () => {
+          clearBoardSelection();
+          boardCoverageLoaded.value = false;
+          boardRows.value = [];
+          loadBoard().then(() => maybeSyncBoardData());
+        };
+
+        const boardSetPreset = (key) => {
+          boardPreset.value = key;
+          boardCustom.value = false;
+          boardStart.value = '';
+          boardEnd.value = '';
+          clearBoardSelection();
+          loadBoard();
+        };
+
+        const boardApplyCustom = () => {
+          if (!boardStart.value || !boardEnd.value) return;
+          boardCustom.value = true;
+          clearBoardSelection();
+          loadBoard();
+        };
+
+        const boardApplyQuick = (key) => {
+          boardQuick.value = key;
+          clearBoardSelection();
+        };
+
+        const boardSaveCost = async (row, raw) => {
+          const cost = Number(raw) || 0;
+          try {
+            const res = await fetch('/api/product-board/cost', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: boardShopId.value, parent_sku: row.parent_sku, unit_cost: cost,
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || '保存失败');
+            // 本地先算一遍，省一次整表重载
+            const i = boardRows.value.findIndex(r => r.parent_sku === row.parent_sku);
+            if (i >= 0) {
+              const r = { ...boardRows.value[i] };
+              r.unit_cost = cost;
+              r.has_cost = cost > 0;
+              // 基数是赛狐口径毛利（销售额 − 广告费 − 平台费），
+              // 填了成本就在这个基础上再扣采购成本，不重算整条链路
+              const base = (r.profit_base === null || r.profit_base === undefined)
+                ? null : Number(r.profit_base);
+              if (base === null) {
+                r.profit = null;
+                r.profit_rate = null;
+                r.profit_source = '';
+              } else {
+                r.profit = Math.round((base - cost * Math.max(r.qty, 0)) * 100) / 100;
+                r.profit_rate = r.sales > 0
+                  ? Math.round((r.profit / r.sales) * 10000) / 10000 : null;
+                r.profit_source = cost > 0 ? 'manual' : 'sellfox';
+              }
+              boardRows.value.splice(i, 1, r);
+            }
+            showToast(cost > 0
+              ? `已保存 ${row.parent_sku} 单件成本 ${money(cost)}，毛利已扣掉采购成本`
+              : `已清除 ${row.parent_sku} 的单件成本，毛利回到赛狐口径`);
+          } catch (e) {
+            showToast('成本保存失败：' + (e && e.message ? e.message : e));
+          }
+        };
+
+        // 统一入口：勾了具体活动就按活动关，否则按父体关掉它名下所有已开启活动
+        const boardPauseAds = async () => {
+          if (boardBusy.value) return;
+          const cids = boardPickedCampaignIds();
+          const skus = cids.length ? [] : [...boardSelected.value];
+          if (!cids.length && !skus.length) return;
+
+          const label = cids.length
+            ? `${cids.length} 条广告活动`
+            : `${skus.length} 个父体下所有「已开启」的广告活动`;
+          const ok = window.confirm(
+            `确定暂停 ${label} 吗？\n\n只暂停、不归档，随时可以在赛狐后台恢复。`
+          );
+          if (!ok) return;
+
+          boardBusy.value = true;
+          boardMsg.value = '';
+          try {
+            const body = { shop_id: boardShopId.value, state: 'paused' };
+            if (cids.length) body.campaign_ids = cids;
+            else body.parent_skus = skus;
+            const res = await fetch('/api/product-board/pause-ads', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || '操作失败');
+            boardMsg.value = d.message || (d.ok ? '已暂停' : '部分失败');
+            if (d.error) boardMsg.value = d.error;
+            if ((d.failed || []).length) {
+              boardMsg.value += '；失败：' + d.failed.slice(0, 3).map(f => f.error).join('、');
+            }
+            if (d.ok) clearBoardSelection();
+            boardCampaigns.value = {};
+            boardExpanded.value = {};
+            await loadBoard();
+            // 按父体关的：本地立刻把这几个父体标成「已关」，
+            // 免得刚关完又出现在「零单还在烧」里，让人以为没生效
+            if (d.ok && !cids.length) {
+              const done = new Set(skus);
+              boardRows.value = boardRows.value.map(r => done.has(r.parent_sku)
+                ? { ...r, ad_state: 'paused', ad_enabled: false, ad_total: 0,
+                    auto_count: 0, manual_count: 0, other_count: 0,
+                    business_count: 0, campaigns: [], ad_cost_on: 0 }
+                : r);
+            }
+          } catch (e) {
+            boardMsg.value = '操作失败：' + (e && e.message ? e.message : e);
+          } finally {
+            boardBusy.value = false;
+          }
+        };
+
+        // 单条活动暂停（展开行里的「暂停」按钮）
+        const boardPauseCampaign = async (c) => {
+          if (boardBusy.value) return;
+          if (!window.confirm(`暂停「${c.name}」？`)) return;
+          boardBusy.value = true;
+          boardMsg.value = '';
+          try {
+            const res = await fetch('/api/product-board/pause-ads', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: boardShopId.value, state: 'paused', campaign_ids: [c.campaign_id],
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || '操作失败');
+            boardMsg.value = d.message || (d.ok ? '已暂停' : '暂停失败');
+            if (d.ok) {
+              // 本地就地更新，省一次整表刷新
+              c.state = 'paused';
+              c.state_label = '已暂停';
+              boardCampaignSelected.value = boardCampaignSelected.value
+                .filter(id => id !== c.campaign_id);
+              // 这个父体名下如果已经没有开启的活动，主表那一行同步改成「未开」，
+              // 它会立刻从「零单还在烧」里掉出去 —— 用户要的就是这个反馈
+              const sku = Object.keys(boardCampaigns.value)
+                .find(k => (boardCampaigns.value[k] || []).some(x => x.campaign_id === c.campaign_id));
+              if (sku) {
+                const list = boardCampaigns.value[sku] || [];
+                const left = list.filter(x => x.state === 'enabled');
+                const i = boardRows.value.findIndex(r => r.parent_sku === sku);
+                if (i >= 0) {
+                  const r = { ...boardRows.value[i] };
+                  r.ad_state = left.length > 0 ? 'enabled' : 'paused';
+                  r.ad_enabled = left.length > 0;
+                  r.ad_total = left.length;
+                  r.auto_count = left.filter(x => x.targeting_type === 'auto').length;
+                  r.manual_count = left.filter(x => x.targeting_type === 'manual').length;
+                  r.other_count = left.length - r.auto_count - r.manual_count;
+                  r.business_count = 0;
+                  r.campaigns = left.slice(0, 3).map(x => x.name);
+                  r.ad_cost_on = Math.round(
+                    left.filter(x => !x.shared)
+                      .reduce((s, x) => s + (Number(x.ad_cost) || 0), 0) * 100
+                  ) / 100;
+                  boardRows.value.splice(i, 1, r);
+                }
+              }
+            }
+          } catch (e) {
+            boardMsg.value = '操作失败：' + (e && e.message ? e.message : e);
+          } finally {
+            boardBusy.value = false;
+          }
+        };
+
+        // 复制：勾了具体活动就按活动复制，否则每个父体挑花费最高的一条
+        const boardCopyAds = async () => {
+          if (boardBusy.value) return;
+          const cids = [...boardCampaignSelected.value];
+          const skus = cids.length ? [] : [...boardSelected.value];
+          if (!cids.length && !skus.length) return;
+
+          const label = cids.length
+            ? `${cids.length} 条广告活动`
+            : `${skus.length} 个父体各 1 条「已开启 + 花费最高」的活动`;
+          const ok = window.confirm(
+            `将复制 ${label}。\n\n新活动名自动加「_复制N」，预算与竞价沿用原活动，创建后立即生效。继续？`
+          );
+          if (!ok) return;
+
+          boardBusy.value = true;
+          boardMsg.value = '正在复制…';
+          try {
+            const body = {
+              shop_id: boardShopId.value,
+              start_date: boardPeriod.value ? boardPeriod.value.start : '',
+              end_date: boardPeriod.value ? boardPeriod.value.end : '',
+            };
+            if (cids.length) body.campaign_ids = cids;
+            else body.parent_skus = skus;
+            const res = await fetch('/api/product-board/copy-ads', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || '复制失败');
+            boardMsg.value = d.message || `已创建 ${d.created || 0} 条`;
+            if ((d.failures || []).length) {
+              boardMsg.value += '；失败：' + d.failures.slice(0, 3).map(f => f.reason).join('、');
+            }
+            if (d.created) clearBoardSelection();
+          } catch (e) {
+            boardMsg.value = '复制失败：' + (e && e.message ? e.message : e);
+          } finally {
+            boardBusy.value = false;
+          }
+        };
+
+        const boardCopyCampaign = async (c) => {
+          if (boardBusy.value) return;
+          if (!window.confirm(`复制「${c.name}」？新活动名会加「_复制N」。`)) return;
+          boardBusy.value = true;
+          boardMsg.value = '正在复制…';
+          try {
+            const res = await fetch('/api/product-board/copy-ads', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: boardShopId.value,
+                campaign_ids: [c.campaign_id],
+                start_date: boardPeriod.value ? boardPeriod.value.start : '',
+                end_date: boardPeriod.value ? boardPeriod.value.end : '',
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || '复制失败');
+            boardMsg.value = d.message || `已创建 ${d.created || 0} 条`;
+            if ((d.failures || []).length) {
+              boardMsg.value += '；失败：' + d.failures.slice(0, 2).map(f => f.reason).join('、');
+            }
+          } catch (e) {
+            boardMsg.value = '复制失败：' + (e && e.message ? e.message : e);
+          } finally {
+            boardBusy.value = false;
+          }
+        };
+
+        const boardOpenAuto = async () => {
+          const skus = [...boardSelected.value];
+          if (!skus.length || boardBusy.value) return;
+          const ok = window.confirm(
+            `给这 ${skus.length} 个父体各开一条自动广告（沿用自动广告页的默认预算与竞价）。\n\n` +
+            `一个父体一条，逐条创建，全部完成后会给出结果。继续？`
+          );
+          if (!ok) return;
+          boardBusy.value = true;
+          let done = 0;
+          const fails = [];
+          for (let i = 0; i < skus.length; i++) {
+            boardMsg.value = `正在创建自动广告 ${i + 1}/${skus.length}…`;
+            try {
+              const res = await fetch('/api/ad-copy/create-auto-ad', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  shop_id: boardShopId.value,
+                  parent_sku: skus[i],
+                  start_date: boardPeriod.value ? boardPeriod.value.start : '',
+                  end_date: boardPeriod.value ? boardPeriod.value.end : '',
+                }),
+              });
+              const d = await res.json();
+              if (res.ok && d.ok !== false) done++;
+              else fails.push(`${skus[i]}：${d.detail || d.error || d.message || '失败'}`);
+            } catch (e) {
+              fails.push(`${skus[i]}：${e && e.message ? e.message : e}`);
+            }
+          }
+          boardMsg.value = `已创建 ${done} 条自动广告` + (fails.length ? `，${fails.length} 条失败` : '');
+          if (fails.length) showToast(fails.slice(0, 2).join('；'));
+          boardBusy.value = false;
+        };
+
+        const boardOpenManual = async () => {
+          const skus = [...boardSelected.value];
+          if (!skus.length) return;
+          if (skus.length > 1) {
+            showToast('手动广告要逐父体配关键词，这里先带你勾选的第一个');
+          }
+          const sku = skus[0];
+          activeTab.value = 'manual';
+          mtKeyword.value = sku;
+          if (!mtRows.value.length) await loadSearchTerms();
+          await loadManualProducts();
+          showToast(`已切到手动广告并搜索「${sku}」，选好关键词后创建`);
+        };
+
+        const boardManualOne = (row) => {
+          boardSelected.value = [row.parent_sku];
+          boardOpenManual();
+        };
+
+        const boardExport = () => {
+          if (!boardShopId.value) return;
+          window.open('/api/product-board/export?' + boardQuery(), '_blank');
+        };
+
+        // 筛选条件一变就清空勾选：隐藏的旧勾选被带进批量操作是最容易误伤的
+        watch([boardKeyword, boardStatus, boardAdFilter, boardQuick], () => {
+          clearBoardSelection();
+        });
+
+        /* ============ 广告组合客单价排名 · 批量改名（v2.26） ============ */
+        // 预览数据全部由后端算好（父 SKU / 中位数 / 排名 / 新名字 / 冲突），
+        // 前端只负责勾选、分批提交和进度展示 —— 这样「算」和「改」用的是同一份口径。
+        const rnShopId = ref('');
+        const rnPortfolios = ref([]);
+        const rnSelectedPortfolios = ref([]);
+        const rnIncludePaused = ref(false);
+        const rnKeepOldDate = ref(false);
+        const rnRows = ref([]);
+        const rnSummary = ref({
+          total: 0, ranked: 0, selectable: 0, unchanged: 0, conflict: 0,
+          no_parent: 0, multi_parent: 0, no_price: 0, paused: 0,
+        });
+        const rnLoading = ref(false);
+        const rnPortLoading = ref(false);
+        const rnError = ref('');
+        const rnWarning = ref('');
+        const rnMsg = ref('');
+        const rnMsgOk = ref(true);
+        const rnApplying = ref(false);
+        const rnProgress = ref({ done: 0, total: 0, ok: 0, fail: 0 });
+        const rnFailed = ref([]);
+        const rnBatchId = ref('');
+
+        const rnSelectedCount = computed(
+          () => rnRows.value.filter(r => r._sel && r.selectable).length
+        );
+        const rnAllSelected = computed(() => {
+          const list = rnRows.value.filter(r => r.selectable);
+          return list.length > 0 && list.every(r => r._sel);
+        });
+        const rnProgressPct = computed(() => {
+          const total = rnProgress.value.total || 0;
+          if (!total) return 0;
+          return Math.min(100, Math.round((rnProgress.value.done / total) * 100));
+        });
+        const rnProgressText = computed(() => {
+          const p = rnProgress.value;
+          if (!p.total) return '';
+          return `已提交 ${p.done} / ${p.total} 条 · 成功 ${p.ok} · 失败 ${p.fail}`;
+        });
+
+        const rnReset = () => {
+          rnRows.value = [];
+          rnSummary.value = {
+            total: 0, ranked: 0, selectable: 0, unchanged: 0, conflict: 0,
+            no_parent: 0, multi_parent: 0, no_price: 0, paused: 0,
+          };
+          rnError.value = '';
+          rnWarning.value = '';
+          rnMsg.value = '';
+          rnFailed.value = [];
+          rnProgress.value = { done: 0, total: 0, ok: 0, fail: 0 };
+        };
+
+        const loadRnPortfolios = async (force = false) => {
+          if (!rnShopId.value) { rnPortfolios.value = []; rnSelectedPortfolios.value = []; return; }
+          rnPortLoading.value = true;
+          rnError.value = '';
+          try {
+            const res = await fetch(
+              `/api/shops/${encodeURIComponent(rnShopId.value)}/portfolios${force ? '?refresh=1' : ''}`
+            );
+            const d = await res.json();
+            if (d.error) throw new Error(d.error);
+            rnPortfolios.value = d.portfolios || [];
+            // 默认全选：一个店铺通常就几个组合，全选再取消比逐个勾快
+            rnSelectedPortfolios.value = rnPortfolios.value.map(p => p.portfolio_id);
+            rnReset();
+          } catch (e) {
+            rnPortfolios.value = [];
+            rnSelectedPortfolios.value = [];
+            rnError.value = `读取广告组合失败：${e && e.message ? e.message : e}`;
+          } finally {
+            rnPortLoading.value = false;
+          }
+        };
+
+        const onRnShopChange = async () => {
+          rnRows.value = [];
+          rnPortfolios.value = [];
+          rnSelectedPortfolios.value = [];
+          await loadRnPortfolios(false);
+        };
+
+        const rnSelectPortfolios = (on) => {
+          rnSelectedPortfolios.value = on ? rnPortfolios.value.map(p => p.portfolio_id) : [];
+          rnReset();
+        };
+
+        const rnPreview = async () => {
+          if (rnLoading.value || !rnShopId.value) return;
+          if (!rnSelectedPortfolios.value.length) { showToast('请先勾选广告组合'); return; }
+          rnLoading.value = true;
+          rnError.value = '';
+          rnWarning.value = '';
+          rnMsg.value = '';
+          rnFailed.value = [];
+          rnProgress.value = { done: 0, total: 0, ok: 0, fail: 0 };
+          try {
+            const res = await fetch('/api/portfolio-rename/preview', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: rnShopId.value,
+                portfolio_ids: rnSelectedPortfolios.value,
+                include_paused: rnIncludePaused.value,
+                keep_old_date: rnKeepOldDate.value,
+              }),
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || '生成预览失败');
+            if (d.error) throw new Error(d.error);
+            rnRows.value = (d.rows || []).map(r => ({ ...r, _sel: !!r.selectable }));
+            rnSummary.value = d.summary || rnSummary.value;
+            rnWarning.value = d.warning || '';
+            if (!rnRows.value.length) showToast(d.warning || '没有可处理的活动');
+          } catch (e) {
+            rnRows.value = [];
+            rnError.value = `生成预览失败：${e && e.message ? e.message : e}`;
+          } finally {
+            rnLoading.value = false;
+          }
+        };
+
+        // 一批 20 条：一批一个请求，进度条按「已提交条数」走。
+        // 后端每批内部再串行 + 0.3 秒间隔，避免触发赛狐限流。
+        const RN_CHUNK = 20;
+
+        const rnApplyChunk = async (items, batchId) => {
+          const res = await fetch('/api/portfolio-rename/apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ shop_id: rnShopId.value, batch_id: batchId, items }),
+          });
+          const d = await res.json();
+          if (!res.ok) throw new Error(d.detail || '改名请求失败');
+          return d;
+        };
+
+        const rnRunBatch = async (list) => {
+          if (rnApplying.value || !list.length) return;
+          const batchId = rnBatchId.value || ('RN' + Date.now());
+          rnBatchId.value = batchId;
+          rnApplying.value = true;
+          rnMsg.value = '';
+          rnFailed.value = [];
+          rnProgress.value = { done: 0, total: list.length, ok: 0, fail: 0 };
+          let ok = 0;
+          let fail = 0;
+          const failed = [];
+          for (let i = 0; i < list.length; i += RN_CHUNK) {
+            const chunk = list.slice(i, i + RN_CHUNK).map(r => ({
+              campaign_id: r.campaign_id,
+              internal_id: r.internal_id,
+              old_name: r.old_name,
+              new_name: r.new_name,
+            }));
+            try {
+              const d = await rnApplyChunk(chunk, batchId);
+              ok += (d.success || []).length;
+              for (const f of (d.failed || [])) failed.push(f);
+              fail += (d.failed || []).length;
+            } catch (e) {
+              fail += chunk.length;
+              const reason = (e && e.message) || '请求失败';
+              for (const c of chunk) failed.push({ ...c, error: reason });
+            }
+            rnProgress.value = {
+              done: Math.min(i + RN_CHUNK, list.length),
+              total: list.length, ok, fail,
+            };
+          }
+          rnApplying.value = false;
+          rnFailed.value = failed;
+          rnMsgOk.value = fail === 0;
+          rnMsg.value = fail === 0
+            ? `改名完成：${ok} 条成功`
+            : `改名完成：成功 ${ok} 条，失败 ${fail} 条（可点「重试失败」再试一次）`;
+
+          // 成功的行就地更新，避免整表重算（重新预览要 4~10 秒）
+          const failIds = new Set(failed.map(f => f.campaign_id));
+          const doneIds = new Set(
+            list.filter(r => !failIds.has(r.campaign_id)).map(r => r.campaign_id)
+          );
+          rnRows.value = rnRows.value.map(r => doneIds.has(r.campaign_id)
+            ? { ...r, old_name: r.new_name, unchanged: true, selectable: false, _sel: false, conflict: '' }
+            : r);
+          if (fail === 0) showToast(`已改名 ${ok} 条`);
+        };
+
+        const rnApply = async () => {
+          if (rnApplying.value) return;
+          const list = rnRows.value.filter(r => r._sel && r.selectable);
+          if (!list.length) { showToast('没有勾选可改名的活动'); return; }
+          const preview = list.slice(0, 3).map(r => `· ${r.new_name}`).join('\n');
+          const more = list.length > 3 ? `\n… 共 ${list.length} 条` : '';
+          if (!window.confirm(
+            `确定修改 ${list.length} 条广告活动名称？\n\n${preview}${more}\n\n改名前后的对照会记到本地日志。`
+          )) return;
+          await rnRunBatch(list);
+        };
+
+        const rnRetryFailed = async () => {
+          if (rnApplying.value || !rnFailed.value.length) return;
+          const list = rnFailed.value
+            .filter(f => f.new_name && f.campaign_id)
+            .map(f => ({
+              campaign_id: f.campaign_id,
+              internal_id: f.internal_id,
+              old_name: f.old_name,
+              new_name: f.new_name,
+            }));
+          if (!list.length) { showToast('失败项缺少新名称，请重新生成预览'); return; }
+          await rnRunBatch(list);
+        };
+
+        const rnToggleAll = (e) => {
+          const on = !!(e && e.target && e.target.checked);
+          rnRows.value = rnRows.value.map(r => (r.selectable ? { ...r, _sel: on } : r));
+        };
+
         const switchTab = async (tab) => {
           activeTab.value = tab;
+          if (tab === 'board') {
+            if (!dbShops.value.length) await loadDbShops();
+            if (!boardShopId.value && sortedDbShops.value.length) {
+              boardShopId.value = String(sortedDbShops.value[0].shop_id);
+            }
+            if (!boardRows.value.length) await loadBoard();
+            // 进店铺就自动同步这个店铺的广告状态 + 全店活动明细（后台跑，不挡表格）
+            maybeSyncBoardData();
+          }
+          if (tab === 'rename') {
+            if (!dbShops.value.length) await loadDbShops();
+            if (!rnShopId.value && sortedDbShops.value.length) {
+              rnShopId.value = String(sortedDbShops.value[0].shop_id);
+            }
+            if (rnShopId.value && !rnPortfolios.value.length) await loadRnPortfolios(false);
+          }
           if (tab === 'manual') {
             if (!mtRows.value.length) await loadSearchTerms();
             await loadManualProducts();
@@ -7624,9 +9460,82 @@
           if (activeTab.value === 'sync') loadSchedStatus(true);
         }, 4000);
 
+        /* ================================================================
+           筛选联动：过滤条件一变，就把旧勾选清掉
+           —— 只动前端的 selected / 折叠状态，不碰任何数据与接口
+           ================================================================ */
+
+        // 自动广告：清掉所有店铺下的父体勾选（包括被搜索隐藏的）
+        const clearAutoSelection = () => {
+          Object.values(allShopsData.value || {}).forEach(d => {
+            (d.products || []).forEach(p => { p.selected = false; });
+          });
+        };
+
+        // 手动广告：行勾选 + ASIN 投放勾选一起清
+        const clearManualSelection = () => {
+          (mtRows.value || []).forEach(r => {
+            r.selected = false;
+            r.target_asin = false;
+          });
+        };
+
+        // 按标题检索批量投放：父体勾选清掉
+        const clearPcSelection = () => {
+          (pcRows.value || []).forEach(r => { r.selected = false; });
+        };
+
+        // 出单复制广告：广告勾选、父体展开、批量开广告队列一起清
+        const clearAdCopySelection = () => {
+          (acRows.value || []).forEach(r => {
+            (r.campaigns || []).forEach(c => { c.selected = false; });
+          });
+          acExpanded.value = {};
+          acAutoOpen.value = {};
+          acAutoQueued.value = {};
+        };
+
+        // 这些 ref 都是「用户主动操作的筛选条件」；初始化给值不会触发 watch
+        watch([skuSearchKeyword, adFilter, bizFilter, salesFilter, salesDays], clearAutoSelection);
+        watch([mtShopId, mtStartDate, mtEndDate, mtKeyword, mtOnlyOrders, mtDimension], clearManualSelection);
+        watch(pcFilter, clearPcSelection);
+        watch([acShopId, acStart, acEnd, acState, acTier, acSortMode, acFilter], clearAdCopySelection);
+
         return {
           /* 通用 */
           activeTab, switchTab, toast, showToast, fmt, imgSrc,
+          /* 产品总览 v2.25 */
+          boardPeriods, boardColumns, boardShopId, boardPreset, boardStart, boardEnd,
+          boardCustom, boardRows, boardLoading, boardCovLoading, boardCoverageLoaded,
+          boardAutoSync, boardCovAuto, maybeAutoSyncCoverage,
+          boardError, boardWarnings, boardSummary, boardPeriod, boardGeneratedAt,
+          boardCached, boardKeyword, boardStatus, boardAdFilter, boardQuick,
+          boardSortKey, boardSortDesc, boardSelected, boardBusy, boardMsg, boardCostEdit,
+          boardQuickList, boardFiltered, boardAllSelected,
+          money, pct, boardSortIcon, boardSortBy, boardToggleAll, boardToggleRow,
+          boardSetPreset, boardApplyCustom, boardApplyQuick, onBoardShopChange,
+          loadBoard, loadBoardCoverage, boardSaveCost, clearBoardSelection,
+          boardExpanded, boardCampaigns, boardCampaignsAll, boardCampaignLoading,
+          boardCampaignSelected, boardDetailLoading, boardDetailAt,
+          loadBoardCampaignsAll, maybeSyncBoardData, boardHealRowFromCampaigns,
+          boardApplyCampaignSpend,
+          boardToggleExpand, boardToggleCampaign, boardParentCampaignsAllSelected,
+          boardToggleParentCampaigns, boardPickedCampaignIds,
+          boardPauseAds, boardPauseCampaign, boardCopyAds, boardCopyCampaign,
+          boardOpenAuto, boardOpenManual, boardManualOne, boardExport,
+          /* 广告组合客单价排名 · 批量改名 v2.26 */
+          rnShopId, rnPortfolios, rnSelectedPortfolios, rnIncludePaused, rnKeepOldDate,
+          rnRows, rnSummary, rnLoading, rnPortLoading, rnError, rnWarning,
+          rnMsg, rnMsgOk, rnApplying, rnProgress, rnFailed, rnBatchId,
+          rnSelectedCount, rnAllSelected, rnProgressPct, rnProgressText,
+          rnReset, loadRnPortfolios, onRnShopChange, rnSelectPortfolios,
+          rnPreview, rnApply, rnRetryFailed, rnToggleAll,
+          /* 列宽 / 品名 / 词库建议 v2.25 */
+          boardColList, boardColWidth, boardTableWidth, boardStartResize,
+          boardResetColWidth, boardResetColWidths, boardTitleOf, boardTitleTip,
+          dictPanel, dictLoading, dictApplying, dictRows, dictPicks, dictSummary,
+          dictMsg, dictMsgOk, dictSelectedCount, dictAllSelected,
+          dictToggleAll, dictSelectKind, loadDictSuggest, applyDictSuggest,
           /* 店铺日报 v2.13 */
           dailyMonth, dailyData, dailyLoading, dailySyncing, dailyMsg, dailyShowEmpty,
           dailyDays, dailyMetrics, dayLabel, isWeekend, dailyCellText,
@@ -7651,6 +9560,7 @@
           /* 自动广告 v10 */
           allShopsData, shopList, selectedShop, currentShopData, filteredProducts,
           selectedProducts, assignedTotal, isAllFilteredSelected, skuSearchKeyword,
+          clearAutoSelection,
           settings, budgetMode, singleBudgetInput, totalPoolBudgetInput,
           sortKey, sortDir, toggleSort, sortIcon, sortArrowClass,
           adCountOf, adCountTitle, bizPausedOf, bizTitle,
@@ -7714,7 +9624,7 @@
           nameKeyOf, nameForRow, finalNameForRow, isNameOverridden,
           setNameOverride, clearNameOverride, clearNameOverrides,
           mtNameEditedCount, resetNameTemplate,
-          mtDimension, onDimensionChange, asinOf,
+          mtDimension, onDimensionChange, asinOf, clearManualSelection,
           shopAccess, checkingAccess, cookieMismatch, checkShopAccess,
           toggleSelectAllTerms, loadSearchTerms, exportManualBulk, createManualViaApi,
           queryAndSync, mtSyncMsg,
@@ -7728,7 +9638,7 @@
           pcAdLoading, pcAdError, pcCookieMismatch, refreshPcAdCoverage,
           pcSelected, pcAllSelected, pcChildTotal, pcShopCount, pcFilteredRows,
           pcMatchSummary, loadCategories, onCategoryChange, saveCategory, removeCategory,
-          togglePcMatchType, matchCategory, togglePcAll, pcCampaignName,
+          togglePcMatchType, matchCategory, togglePcAll, pcCampaignName, clearPcSelection,
           buildCategoryCampaigns, exportCategoryBulk, createCategoryViaApi,
           /* 出单复制广告 v2.22 */
           acShopId, acStart, acEnd, acRows, acSummary, acRange, acSync, acWarnings,
@@ -7742,7 +9652,7 @@
           acAutoOpen, acAutoBusy, acAutoForm, acAutoMsg, toggleAcAuto, acCreateAuto,
           acAutoAdvanced, toggleAcAutoAdvanced,
           acAutoQueue, acAutoInQueue, toggleAcAutoQueue, acBatchCreateAuto,
-          acAutoBatchBusy, acAutoBatchProgress, acAutoBatchMsg,
+          acAutoBatchBusy, acAutoBatchProgress, acAutoBatchMsg, clearAdCopySelection,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
