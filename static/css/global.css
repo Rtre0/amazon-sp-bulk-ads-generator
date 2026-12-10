@@ -1,0 +1,798 @@
+/* ==========================================================================
+   global.css — Apple HIG 全局基础样式（独立文件，尚未接入页面）
+
+   状态：仅生成文件。当前 static/index.html 完全没有改动，页面仍使用内嵌 <style>。
+   确认后再做唯一一步接入：删掉 index.html 的 <style> ... </style>，在 <head> 放
+   <link rel="stylesheet" href="/static/css/global.css">
+   不碰任何 v-model / v-if / v-for / @click / :class / fetch / 字段名。
+
+   规范出处（apple-design-skill/references/hig/）：
+   - color.md › System colors / Best practices / Liquid Glass color
+   - typography.md › Ensuring legibility / macOS built-in text styles / macOS tracking values
+   - accessibility.md › Contrast / Minimum hit target / Reduce Motion
+   - materials.md › Liquid Glass / Standard materials
+   - layout.md › Consistent layout / Progressive disclosure
+   - buttons.md / text-fields.md / toolbars.md / lists-and-tables.md
+
+   数值来源标注：
+   [HIG]  规范明确给出（如 macOS 13pt 正文、28x28pt 控件、4.5:1 对比度、blur 材质层级）
+   [WEB]  Web 侧等价推导（如 4pt 间距栅格、rgba 阴影、CSS 变量名、高对比模式取值）
+   HIG 不规定 CSS 变量名或十六进制色值，色值均为按语义角色选取并通过 WCAG AA 校准的近似值。
+   ========================================================================== */
+
+
+/* ==========================================================================
+   0. 重置：抹掉浏览器默认网页底色、硬边框、默认控件与滚动条
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+h1, h2, h3, h4, h5, h6,
+p, ul, ol, li, dl, dt, dd,
+form, figure, blockquote,
+table, th, td {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;      /* [HIG] 禁止移动端自动放大字号 */
+  height: 100%;
+}
+
+body {
+  min-height: 100%;
+  background: var(--surface-window);   /* [HIG] underPage / window background */
+  color: var(--label-primary);
+  font-family: var(--font-ui);
+  font-size: var(--type-body-size);    /* [HIG] macOS body 13pt */
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-body);
+  -webkit-font-smoothing: antialiased;         /* [WEB] 全局抗锯齿 */
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+img, svg, video, canvas {
+  max-width: 100%;
+  display: block;
+}
+
+a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* 表单控件：去掉浏览器原生外观，统一交给 token 驱动 */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+button {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+input,
+select,
+textarea {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid var(--separator-strong);
+  border-radius: var(--r-control);
+  background-color: var(--surface-content);
+  color: var(--label-primary);
+  min-height: var(--control-min-height);
+  padding: 0 var(--space-2);
+  transition: border-color var(--dur-fast) var(--ease-out),
+              box-shadow var(--dur-fast) var(--ease-out);
+}
+
+textarea {
+  padding: var(--space-2);
+  resize: vertical;
+}
+
+/* [WEB] 自绘下拉箭头；深色模式在 token 块里换颜色 */
+select {
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right var(--space-2) center;
+  padding-right: var(--space-6);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  appearance: auto;
+  -webkit-appearance: auto;
+  accent-color: var(--accent);
+  min-height: 0;
+  width: 14px;
+  height: 14px;
+}
+
+input[type="file"] {
+  appearance: auto;
+  -webkit-appearance: auto;
+  min-height: 0;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--label-placeholder);
+}
+
+input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+/* [HIG] lists-and-tables.md：数字等宽对齐，发丝分隔 */
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* [HIG] 滚动条：macOS overlay 风格，默认几乎不可见，hover 才显形 */
+* {
+  scrollbar-width: thin;                       /* Firefox */
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 2px solid transparent;
+  border-radius: var(--r-pill);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+
+/* ==========================================================================
+   1. 设计变量 · 浅色（默认）
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- 1.1 表面层级 [HIG] system/control/window background 三级 ---- */
+  --surface-window:        #f5f5f7;   /* 窗口底 / under-page */
+  --surface-content:       #ffffff;   /* 内容面 / window background */
+  --surface-sunken:        #fafafa;   /* 次级分组 / control background */
+  --surface-hover:         #f5f5f7;   /* 行 hover */
+  --surface-selected:      #e8f0fb;   /* 选中行 */
+  --surface-inverse:       #1d1d1f;   /* 深色条，配白字 */
+
+  /* ---- 1.2 文字层级 [HIG] label / secondary / tertiary / quaternary ---- */
+  --label-primary:         #1d1d1f;   /* 16.8:1 on content */
+  --label-secondary:       #6e6e73;   /*  5.1:1 on content */
+  --label-tertiary:        #737379;   /*  4.7:1 on content */
+  --label-quaternary:      #c7c7cc;   /* 仅装饰 / 禁用态 */
+  --label-placeholder:     #737379;   /*  4.7:1 */
+  --label-inverse:         #f5f5f7;
+  --label-on-accent:       #ffffff;   /*  5.3:1 on --accent */
+
+  /* ---- 1.3 分割线 [HIG] separator / opaque separator / grid ---- */
+  --separator:             #e5e5ea;   /* 发丝线 */
+  --separator-strong:      #d2d2d7;   /* 控件描边 */
+  --separator-grid:        #f0f0f3;
+
+  /* ---- 1.4 强调色 [HIG] controlAccentColor，一屏只有一个 ---- */
+  --accent:                #0068d9;   /* 填充；白字 5.3:1 */
+  --accent-hover:          #0061cb;
+  --accent-press:          #0057b8;
+  --accent-text:           #0063cc;   /* 文字 / 链接；对白 5.7:1 */
+  --accent-soft:           #eef5ff;
+  --accent-soft-text:      #004da8;
+  --focus-ring:            0 0 0 3px rgba(0, 104, 217, .28);
+
+  /* ---- 1.5 语义信号色 [HIG] 同一含义始终同一颜色，且不只靠颜色传达 ---- */
+  --positive:              #1a7f47;   /* 5.0:1 */
+  --positive-soft:         #e9f6ef;
+  --negative:              #d70015;   /* 5.4:1 */
+  --negative-soft:         #fdeef0;
+  --warning:               #a35200;   /* 5.6:1 */
+  --warning-soft:          #fdf3e7;
+
+  /* ---- 1.6 材质 [HIG] materials.md：模糊只用于浮动功能层 ---- */
+  --glass-regular:         color-mix(in srgb, var(--surface-content) 76%, transparent);
+  --glass-strong:          color-mix(in srgb, var(--surface-content) 88%, transparent);
+  --glass-clear:           color-mix(in srgb, var(--surface-content) 55%, transparent);
+  --glass-border:          color-mix(in srgb, var(--separator) 70%, transparent);
+  --glass-blur:            20px;      /* [HIG] regular material 的默认模糊量级 */
+  --glass-saturate:        180%;
+
+  /* ---- 1.7 字体族 [HIG] SF Pro 为系统字体，中文回退到系统中文字体 ---- */
+  --font-ui:        -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+                    "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-numeric:   ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* ---- 1.8 排版层级 [HIG] macOS built-in text styles，单位 px 等价 pt ---- */
+  --type-large-title-size: 26px;  --type-large-title-line: 32px;  --tracking-large-title:  0.15px;
+  --type-title1-size:      22px;  --type-title1-line:      26px;  --tracking-title1:      -0.26px;
+  --type-title2-size:      17px;  --type-title2-line:      22px;  --tracking-title2:      -0.43px;
+  --type-title3-size:      15px;  --type-title3-line:      20px;  --tracking-title3:      -0.23px;
+  --type-headline-size:    13px;  --type-headline-line:    16px;  --tracking-headline:    -0.08px;
+  --type-body-size:        13px;  --type-body-line:        16px;  --tracking-body:        -0.08px;
+  --type-callout-size:     12px;  --type-callout-line:     15px;  --tracking-callout:      0px;
+  --type-subhead-size:     11px;  --type-subhead-line:     14px;  --tracking-subhead:      0.06px;
+  --type-footnote-size:    10px;  --type-footnote-line:    13px;  --tracking-footnote:     0.12px;
+
+  --weight-regular:  400;         /* [HIG] 避免 Thin / Light */
+  --weight-medium:   500;
+  --weight-semibold: 600;
+  --weight-bold:     700;
+  --weight-heavy:    800;         /* [HIG] Headline 的 emphasized weight */
+
+  /* ---- 1.9 圆角梯度 [WEB] 窗口 / 分组 / 控件 / 徽章 / 全圆 ---- */
+  --r-window:  12px;
+  --r-group:    9px;   /* 分段控件轨道 */
+  --r-control:  7px;
+  --r-chip:     6px;
+  --r-xs:       4px;
+  --r-pill:   980px;
+
+  /* ---- 1.10 间距栅格 [WEB] 4pt 基准，HIG 未给固定数值 ---- */
+  --space-1:   4px;
+  --space-2:   8px;
+  --space-3:  12px;
+  --space-4:  16px;
+  --space-5:  20px;
+  --space-6:  24px;
+  --space-8:  32px;
+  --space-10: 40px;
+
+  /* ---- 1.11 控件尺寸 [HIG] macOS 默认 28x28pt，最小 20x20pt ---- */
+  --control-min-height: 28px;
+  --control-min-hit:    20px;
+  --row-height:         32px;
+
+  /* ---- 1.12 阴影系统 [WEB] 投影只给真正浮起的层 ---- */
+  --shadow-none:     none;
+  --shadow-hairline: 0 1px 0 var(--glass-border);
+  --shadow-control:  0 1px 2px rgba(0, 0, 0, .07);
+  --shadow-pop:      0 8px 28px -12px rgba(0, 0, 0, .28), 0 1px 2px rgba(0, 0, 0, .06);
+  --shadow-sheet:    0 24px 60px -20px rgba(0, 0, 0, .36), 0 2px 8px rgba(0, 0, 0, .08);
+
+  /* ---- 1.13 动效 [WEB] 120ms 状态变化 / 220ms 面板展开 ---- */
+  --dur-instant: 90ms;
+  --dur-fast:    120ms;
+  --dur-panel:   220ms;
+  --ease-out:    cubic-bezier(.32, .72, 0, 1);
+
+  /* ---- 1.14 滚动条与下拉箭头 ---- */
+  --scrollbar-size:       8px;
+  --scrollbar-thumb:      rgba(115, 115, 121, .42);
+  --scrollbar-thumb-hover: rgba(115, 115, 121, .72);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236e6e73' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+
+/* ==========================================================================
+   2. 设计变量 · 深色（跟随系统，不提供应用内开关）
+   ========================================================================== */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --surface-window:   #1c1c1e;
+    --surface-content:  #242426;
+    --surface-sunken:   #2c2c2e;
+    --surface-hover:    #2f2f31;
+    --surface-selected: #12345a;
+    --surface-inverse:  #3a3a3c;
+
+    --label-primary:    #f5f5f7;
+    --label-secondary:  #a1a1a6;
+    --label-tertiary:   #8e8e93;
+    --label-quaternary: #48484a;
+    --label-placeholder: #8e8e93;
+    --label-inverse:    #1d1d1f;
+    --label-on-accent:  #ffffff;
+
+    --separator:        #38383a;
+    --separator-strong: #48484a;
+    --separator-grid:   #303032;
+
+    --accent:           #0071e3;
+    --accent-hover:     #1a7fe8;
+    --accent-press:     #0060c4;
+    --accent-text:      #5aa7ff;
+    --accent-soft:      #10283f;
+    --accent-soft-text: #8ab4ff;
+    --focus-ring:       0 0 0 3px rgba(90, 167, 255, .38);
+
+    --positive:         #30d158;
+    --positive-soft:    #12301d;
+    --negative:         #ff453a;
+    --negative-soft:    #3a1416;
+    --warning:          #ff9f0a;
+    --warning-soft:     #3a2a0c;
+
+    --glass-border:     rgba(255, 255, 255, .12);
+    --shadow-hairline:  0 1px 0 rgba(255, 255, 255, .08);
+    --shadow-control:   0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-pop:       0 8px 28px -12px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .5);
+    --shadow-sheet:     0 24px 60px -20px rgba(0, 0, 0, .8), 0 2px 8px rgba(0, 0, 0, .6);
+
+    --scrollbar-thumb:       rgba(142, 142, 147, .48);
+    --scrollbar-thumb-hover: rgba(142, 142, 147, .78);
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a1a1a6' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+}
+
+
+/* ==========================================================================
+   3. 全局元素基线：让 h1/h2/表格/表单自动落在排版层级上
+   ========================================================================== */
+
+h1 {
+  font-size: var(--type-title2-size);
+  line-height: var(--type-title2-line);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title2);
+}
+
+h2 {
+  font-size: var(--type-title3-size);
+  line-height: var(--type-title3-line);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title3);
+}
+
+h3 {
+  font-size: var(--type-headline-size);
+  line-height: var(--type-headline-line);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-headline);
+}
+
+thead th {
+  font-size: var(--type-subhead-size);
+  line-height: var(--type-subhead-line);
+  font-weight: var(--weight-medium);
+  color: var(--label-secondary);
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--separator);
+  white-space: nowrap;
+}
+
+tbody td {
+  border-bottom: 1px solid var(--separator-grid);
+  color: var(--label-primary);
+  vertical-align: middle;
+}
+
+tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* [HIG] color.md › Inclusive color：状态同时给底色和文字，不单独靠圆点 */
+td.cell-pending,
+td.cell-pending:hover {
+  background: var(--warning-soft) !important;
+  color: var(--warning) !important;
+  font-weight: var(--weight-semibold) !important;
+}
+
+
+/* ==========================================================================
+   4. 兼容层：现有模板用 Tailwind 类名，测试也断言这些类名字符串。
+      只重映射 CSS，不改模板、不改类名，保证 DOM 绑定与接口调用零改动。
+   ========================================================================== */
+
+/* 4.1 中性色 → 表面 / 文字 / 分隔线 */
+.bg-white { background-color: var(--surface-content) !important; }
+.bg-slate-50  { background-color: var(--surface-sunken) !important; }
+.bg-slate-100 { background-color: var(--surface-window) !important; }
+.bg-slate-200 { background-color: var(--separator) !important; }
+.bg-slate-400 { background-color: var(--label-tertiary) !important; }
+.bg-slate-600, .bg-slate-700, .bg-slate-800, .bg-slate-900 {
+  background-color: var(--surface-inverse) !important;
+}
+.bg-slate-900\/40 { background-color: rgba(0, 0, 0, .38) !important; }
+
+.hover\:bg-slate-50:hover,
+.hover\:bg-slate-100:hover { background-color: var(--surface-hover) !important; }
+.hover\:bg-slate-200:hover { background-color: var(--separator) !important; }
+.hover\:bg-slate-700:hover,
+.hover\:bg-slate-800:hover { filter: brightness(1.35); }
+.disabled\:bg-slate-100:disabled { background-color: var(--surface-sunken) !important; }
+
+.text-slate-900, .text-slate-800, .text-slate-700 { color: var(--label-primary) !important; }
+.text-slate-600, .text-slate-500 { color: var(--label-secondary) !important; }
+.text-slate-400 { color: var(--label-tertiary) !important; }
+.text-slate-300, .text-slate-200 { color: var(--label-quaternary) !important; }
+.hover\:text-slate-600:hover,
+.hover\:text-slate-700:hover,
+.hover\:text-slate-800:hover { color: var(--label-primary) !important; }
+.disabled\:text-slate-300:disabled,
+.disabled\:text-slate-400:disabled { color: var(--label-quaternary) !important; }
+
+.border-slate-100, .border-slate-200 { border-color: var(--separator) !important; }
+.border-slate-300 { border-color: var(--separator-strong) !important; }
+.hover\:border-slate-400:hover { border-color: var(--label-tertiary) !important; }
+.disabled\:border-slate-200:disabled { border-color: var(--separator) !important; }
+.divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: var(--separator) !important; }
+
+/* 4.2 blue / violet / indigo / sky → 同一支 accent */
+.bg-blue-50, .bg-blue-100, .bg-violet-50, .bg-violet-100,
+.bg-indigo-50, .bg-sky-50, .bg-sky-100 { background-color: var(--accent-soft) !important; }
+.bg-blue-600, .bg-violet-600, .bg-indigo-600 { background-color: var(--accent) !important; }
+.hover\:bg-blue-50:hover,
+.hover\:bg-blue-100:hover,
+.hover\:bg-violet-50:hover,
+.hover\:bg-violet-200:hover { background-color: var(--accent-soft) !important; }
+.hover\:bg-blue-700:hover,
+.hover\:bg-violet-700:hover,
+.hover\:bg-indigo-700:hover { background-color: var(--accent-hover) !important; }
+
+.text-blue-600, .text-blue-700, .text-blue-800,
+.text-violet-700, .text-violet-800, .text-indigo-800,
+.text-sky-700 { color: var(--accent-text) !important; }
+.hover\:text-blue-600:hover,
+.hover\:text-blue-800:hover,
+.hover\:text-violet-700:hover { color: var(--accent-hover) !important; }
+
+/* 4.3 emerald → positive / accent（操作按钮归 accent，状态圆点归 positive） */
+.bg-emerald-50, .bg-emerald-100 { background-color: var(--positive-soft) !important; }
+.bg-emerald-600 { background-color: var(--accent) !important; }
+.bg-emerald-500 { background-color: var(--positive) !important; }
+.hover\:bg-emerald-50:hover,
+.hover\:bg-emerald-100:hover { background-color: var(--positive-soft) !important; }
+.hover\:bg-emerald-700:hover { background-color: var(--accent-hover) !important; }
+.text-emerald-600, .text-emerald-700, .text-emerald-800,
+.hover\:text-emerald-600:hover,
+.hover\:text-emerald-900:hover { color: var(--positive) !important; }
+
+/* 4.4 rose / red → negative */
+.bg-rose-50, .bg-rose-100, .bg-red-50 { background-color: var(--negative-soft) !important; }
+.bg-rose-500 { background-color: var(--negative) !important; }
+.hover\:bg-rose-50:hover,
+.hover\:bg-rose-100:hover { background-color: var(--negative-soft) !important; }
+.text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900,
+.text-red-600, .text-red-700,
+.hover\:text-rose-700:hover { color: var(--negative) !important; }
+.divide-rose-100 > :not([hidden]) ~ :not([hidden]) { border-color: var(--separator) !important; }
+
+/* 4.5 amber → warning */
+.bg-amber-50, .bg-amber-100 { background-color: var(--warning-soft) !important; }
+.bg-amber-500 { background-color: var(--warning) !important; }
+.hover\:bg-amber-100:hover,
+.hover\:bg-amber-600:hover { background-color: var(--warning-soft) !important; }
+.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900 {
+  color: var(--warning) !important;
+}
+
+/* 4.6 彩色描边降为同色淡边；输入框描边走 accent */
+.border-emerald-200, .border-emerald-300, .border-emerald-400,
+.hover\:border-emerald-400:hover,
+.border-rose-200, .border-rose-300, .border-red-200,
+.border-amber-200, .border-amber-300, .border-amber-400,
+.border-violet-200, .border-violet-300, .border-indigo-200,
+.border-sky-200, .border-sky-300 {
+  border-color: color-mix(in srgb, currentColor 26%, transparent) !important;
+}
+.border-blue-100, .border-blue-200, .border-blue-300, .border-blue-400,
+.border-blue-500, .border-blue-600, .hover\:border-blue-400:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important;
+}
+
+/* 4.7 焦点环统一 */
+.focus\:ring-blue-400:focus,
+.focus\:ring-blue-500:focus,
+.focus\:ring-emerald-500:focus,
+.focus\:ring-violet-500:focus,
+.ring-blue-200 { --tw-ring-color: var(--accent) !important; }
+.focus\:border-emerald-500:focus { border-color: var(--accent) !important; }
+
+/* 4.8 圆角与投影三档 */
+.rounded-xl { border-radius: var(--r-window) !important; }
+.rounded-lg { border-radius: var(--r-control) !important; }
+.rounded-md, .rounded { border-radius: var(--r-chip) !important; }
+.shadow-sm { box-shadow: var(--shadow-none) !important; }
+.shadow, .shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl {
+  box-shadow: var(--shadow-pop) !important;
+}
+
+/* 内容面不浮起；投影只留给浮层 */
+header.bg-white,
+nav.bg-white,
+section.bg-white {
+  box-shadow: var(--shadow-none);
+  border-color: var(--separator) !important;
+}
+
+/* 4.9 带透明度的底色：行高亮 / 展开行 / 选中行都用 bg-xxx-50/NN，
+   Tailwind 会生成 .bg-blue-50\/60 这种独立类名，上面按实色写的规则管不到。
+   深色下浅色底 + 近白字会糊成一片，这里统一压回语义色（不保留透明度，
+   否则叠在深底上仍是灰白一块）。 */
+.bg-slate-50\/60, .bg-slate-50\/70, .bg-slate-50\/80 {
+  background-color: var(--surface-sunken) !important;
+}
+.bg-blue-50\/30, .bg-blue-50\/40, .bg-blue-50\/50, .bg-blue-50\/60,
+.bg-blue-50\/70, .bg-blue-50\/80, .bg-blue-50\/95,
+.bg-violet-50\/40, .bg-violet-50\/60 {
+  background-color: var(--accent-soft) !important;
+}
+.bg-rose-50\/40, .bg-rose-50\/50, .bg-rose-50\/60, .bg-rose-50\/70,
+.bg-rose-100\/60, .bg-red-50\/60 {
+  background-color: var(--negative-soft) !important;
+}
+.bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-100\/60 {
+  background-color: var(--warning-soft) !important;
+}
+.bg-emerald-50\/60, .bg-emerald-50\/70 {
+  background-color: var(--positive-soft) !important;
+}
+.hover\:bg-slate-50\/50:hover, .hover\:bg-slate-50\/60:hover,
+.hover\:bg-slate-50\/70:hover, .hover\:bg-slate-50\/80:hover {
+  background-color: var(--surface-hover) !important;
+}
+.hover\:bg-blue-50\/30:hover, .hover\:bg-blue-50\/40:hover,
+.hover\:bg-blue-50\/50:hover, .hover\:bg-blue-50\/60:hover {
+  background-color: var(--accent-soft) !important;
+}
+.hover\:bg-rose-50\/40:hover, .hover\:bg-rose-50\/60:hover {
+  background-color: var(--negative-soft) !important;
+}
+
+
+/* ==========================================================================
+   5. 共用组件原语（不绑定具体业务，可安全被各页面复用）
+   ========================================================================== */
+
+/* 5.1 工具栏：[HIG] materials.md — 模糊只用在浮动功能层 */
+.app-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--glass-regular);
+  -webkit-backdrop-filter: saturate(var(--glass-saturate)) blur(var(--glass-blur));
+  backdrop-filter: saturate(var(--glass-saturate)) blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-window);
+  box-shadow: var(--shadow-hairline);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .app-toolbar { background: var(--surface-content); }
+}
+
+/* 5.2 分段控件：[HIG] toolbars.md — 单色符号，不用彩色图标 */
+.seg-track {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px;
+  background: color-mix(in srgb, var(--label-primary) 7%, var(--surface-window));
+  border: 1px solid var(--separator);
+  border-radius: var(--r-group);
+}
+
+.seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--label-secondary);
+  font-size: var(--type-callout-size);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out);
+}
+
+.seg-item:hover:not(.is-active) { color: var(--label-primary); }
+
+.seg-item.is-active {
+  background: var(--surface-content);
+  color: var(--label-primary);
+  border-color: var(--separator-strong);
+  box-shadow: var(--shadow-control);
+}
+
+.seg-item svg { width: 13px; height: 13px; flex: none; }
+
+/* 5.3 按钮：[HIG] buttons.md — 必须有 press 态 */
+button {
+  transition: background-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out),
+              box-shadow var(--dur-fast) var(--ease-out),
+              transform var(--dur-fast) var(--ease-out);
+}
+
+button:not(:disabled) { cursor: pointer; }
+button:not(:disabled):active { transform: scale(.98); }
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.seg-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring) !important;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+select:focus,
+textarea:focus {
+  outline: none !important;
+  border-color: var(--accent) !important;
+  box-shadow: var(--focus-ring) !important;
+}
+
+/* 5.4 表格内行内编辑框：平时像纯文本，hover / focus 才显形 */
+tbody td input:not([type="checkbox"]):not([type="radio"]) {
+  border-color: transparent !important;
+  background-color: transparent !important;
+}
+
+tbody td input:not([type="checkbox"]):not([type="radio"]):hover {
+  border-color: var(--separator-strong) !important;
+  background-color: var(--surface-content) !important;
+}
+
+tbody td input:not([type="checkbox"]):not([type="radio"]):focus {
+  border-color: var(--accent) !important;
+  background-color: var(--surface-content) !important;
+}
+
+/* 5.5 顶部标题 */
+header h1 > span:first-child { display: none; }
+header .underline { text-decoration: none !important; }
+header .underline:hover { color: var(--accent-text) !important; }
+header .bg-slate-100 {
+  background: var(--surface-sunken) !important;
+  border-color: var(--separator) !important;
+  border-radius: var(--r-control) !important;
+}
+
+
+/* ==========================================================================
+   6. 无障碍降级
+   ========================================================================== */
+
+/* [HIG] color.md：提供 increased contrast 变体 */
+@media (prefers-contrast: more) {
+  :root {
+    --label-primary:    #000000;
+    --label-secondary:  #3a3a3c;
+    --label-tertiary:   #4a4a4f;
+    --label-placeholder: #4a4a4f;
+    --separator:        #8e8e93;
+    --separator-strong: #636366;
+    --accent-text:      #004db3;
+    --positive:         #0a5a2e;
+    --negative:         #a3000f;
+    --warning:          #7a3b00;
+    --focus-ring:       0 0 0 3px rgba(0, 77, 179, .55);
+  }
+
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --label-primary:    #ffffff;
+    --label-secondary:  #d1d1d6;
+    --label-tertiary:   #a1a1a6;
+    --label-placeholder: #a1a1a6;
+    --separator:        #8e8e93;
+    --separator-strong: #a1a1a6;
+    --accent-text:      #8ab4ff;
+    --positive:         #30d158;
+    --negative:         #ff6961;
+    --warning:          #ffb340;
+    --focus-ring:       0 0 0 3px rgba(138, 180, 255, .6);
+  }
+}
+
+/* [HIG] accessibility.md：尊重减少透明 / 减少动态 */
+@media (prefers-reduced-transparency: reduce) {
+  .app-toolbar {
+    background: var(--surface-content);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  button:not(:disabled):active { transform: none; }
+}
+
+/* 高对比 / 强制颜色模式下不靠阴影和模糊表达层级 */
+@media (forced-colors: active) {
+  *, *::before, *::after {
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* color-mix 回退：老浏览器用实底，避免玻璃层变透明到读不清 */
+@supports not (background: color-mix(in srgb, white 50%, transparent)) {
+  .app-toolbar { background: var(--surface-content); }
+  .seg-track { background: var(--surface-sunken); }
+}
+
+
+/* ==========================================================================
+   7. 产品总览：表头列宽拖动
+   手柄贴在本列右边缘，平时不可见，悬停/拖动时才显形，
+   否则 14 列全是竖线会很像 Excel，和整体观感不搭。
+   ========================================================================== */
+.board-col-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.board-col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 4px;
+  width: 1px;
+  background: transparent;
+  transition: background-color .12s ease;
+}
+.board-col-resizer:hover::after,
+.board-col-resizer:active::after {
+  background: var(--accent);
+}
