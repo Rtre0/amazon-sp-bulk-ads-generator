@@ -455,8 +455,16 @@ class NounDictionaryMatcher:
         额外规则（修饰后缀跳过）：命中词若紧跟「式 / 用 / 型 / 製 / 付 / 向 / 対」，
         视为修饰成分而跳过，继续向后寻找真正的产品名词。
         """
+        key = self._scan_key(text)
+        return self.dictionary[key] if key else None
+
+    def _scan_key(self, text: str) -> Optional[str]:
+        """同 :meth:`_scan`，但返回命中的**词库 Key（日文）**。
+
+        词库反哺（用活动名里的中文名纠正词库）需要知道「到底是哪个日文词
+        翻错了」，只拿中文值倒推不出来，所以单独开一个返回 Key 的入口。
+        """
         index = self._index
-        dictionary = self.dictionary
         length = len(text)
         for i in range(length):
             candidates = index.get(text[i])
@@ -467,8 +475,54 @@ class NounDictionaryMatcher:
                     end = i + len(key)
                     if end < length and text[end] in _MODIFIER_SUFFIXES:
                         continue  # 修饰成分，跳过
-                    return dictionary[key]
+                    return key
         return None
+
+    def match_noun_key(self, text: Any) -> Optional[str]:
+        """返回标题里命中的日文词库 Key（未命中返回 ``None``）。
+
+        用于「活动名反哺词库」：有了 Key 才能判断该改词库还是该换扫描位置。
+        """
+        if text is None:
+            return None
+        raw = str(text).strip()
+        if not raw:
+            return None
+        self._maybe_reload()
+        clean = self.clean_title_noise(raw) or raw
+        stripped = _WS_RE.sub("", clean)
+        key = self._scan_key(stripped) if stripped else None
+        if key is None and stripped != clean:
+            key = self._scan_key(clean)
+        return key
+
+    def keys_in(self, text: Any) -> List[Tuple[str, str, int]]:
+        """列出标题里出现的**全部**词库词，按位置升序：``[(ja, zh, pos)]``。
+
+        用来区分两种「品名不对」：词库把这个日文词翻错了（改词库），
+        还是标题里有更贴切的词但扫描位置选错了（不该改词库）。
+        """
+        if text is None:
+            return []
+        raw = str(text).strip()
+        if not raw:
+            return []
+        self._maybe_reload()
+        clean = self.clean_title_noise(raw) or raw
+        stripped = _WS_RE.sub("", clean)
+        out: List[Tuple[str, str, int]] = []
+        seen = set()
+        for i in range(len(stripped)):
+            for key in self._index.get(stripped[i], ()):
+                if key in seen or not stripped.startswith(key, i):
+                    continue
+                end = i + len(key)
+                if end < len(stripped) and stripped[end] in _MODIFIER_SUFFIXES:
+                    continue
+                seen.add(key)
+                out.append((key, self.dictionary[key], i))
+                break
+        return out
 
     def match_first_noun(self, text: Any) -> str:
         """提取标题中「首个核心实体名词」的中文名。
