@@ -71,7 +71,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.24.0"
+__version__ = "2.26.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -125,10 +125,28 @@ class MovePortfolioRequest(BaseModel):
     portfolio_id: str = ""
 
 
+class PortfolioRenamePreviewRequest(BaseModel):
+    """广告组合客单价排名 + 批量改名的预览请求（v2.26）。
+
+    ``include_paused`` 默认 False —— 只处理已开启的活动；归档活动无论怎么传
+    都会被后端强制排除。
+    """
+    shop_id: str
+    portfolio_ids: List[str] = []
+    include_paused: bool = False
+    keep_old_date: bool = False    # True = 原名里已有 8 位日期时保留它
+
+
+class PortfolioRenameApplyRequest(BaseModel):
+    """执行改名。前端按 20 条一批提交，``batch_id`` 让同一轮的日志能串起来。"""
+    shop_id: str
+    batch_id: str = ""
+    items: List[Dict[str, Any]] = []
+
+
 class DictEntry(BaseModel):
     ja: str
     zh: str
-
 
 class RematchItem(BaseModel):
     key: str = ""
@@ -297,7 +315,7 @@ def health():
     return {
         "status": "ok",
         "version": __version__,
-        "modules": ["auto_ads", "manual_ads", "cookie_mgmt", "scheduler"],
+        "modules": ["auto_ads", "manual_ads", "product_board", "cookie_mgmt", "scheduler"],
         "cookie_valid": sf.has_valid_cookies(),
         "dict_count": len(noun_matcher.dictionary),
         **db.db_stats(),
@@ -1025,6 +1043,8 @@ def trigger_product_sync(req: SyncTriggerRequest):
 _AD_COVERAGE_CACHE: Dict[str, Dict[str, Any]] = {}
 _AD_COVERAGE_TTL = 600          # 10 分钟
 _AD_COVERAGE_LOCK = threading.Lock()
+#: 磁盘快照有效期（程序重启后不用再等一分钟，但也不能太旧）
+_COV_DISK_TTL = 1800            # 30 分钟
 
 
 @app.get("/api/shops/{shop_id}/ad-coverage")
@@ -1039,17 +1059,64 @@ def get_ad_coverage(shop_id: str, refresh: int = 0, days: int = 60):
     return {**payload, "cached": cached}
 
 
+def _cov_disk_path(shop_id: str) -> str:
+    return os.path.join(paths.DATA_DIR, "cache", f"ad_coverage_{shop_id}.json")
+
+
+def _cov_disk_get(shop_id: str) -> Dict[str, Any]:
+    """读磁盘上的广告状态快照（重启后不用再等一分钟）。
+
+    只保留 30 分钟：这份数据会决定「哪些品该关广告」，放太久会误判 ——
+    用户在赛狐后台手动暂停后，表格还显示在跑。
+    """
+    path = _cov_disk_path(shop_id)
+    try:
+        if not os.path.exists(path):
+            return {}
+        if time.time() - os.path.getmtime(path) > _COV_DISK_TTL:
+            return {}
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and data.get("ok") and data.get("coverage"):
+            return data
+    except Exception:  # noqa: BLE001 - 快照坏了就当没有，重新拉
+        return {}
+    return {}
+
+
+def _cov_disk_put(shop_id: str, payload: Dict[str, Any]) -> None:
+    try:
+        path = _cov_disk_path(shop_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except Exception:  # noqa: BLE001 - 写不进去不影响主流程
+        pass
+
+
 def _load_coverage(shop_id: str, days: int = 60, refresh: bool = False):
-    """取店铺的父 SKU 广告状态，带 10 分钟缓存。
+    """取店铺的父 SKU 广告状态，带 10 分钟内存缓存 + 30 分钟磁盘快照。
 
     返回 ``(payload, cached)``。移动广告组合也要用它拿「已开启活动 ID」，
     所以抽成独立函数，两个接口共用同一份缓存。
+
+    磁盘快照是给「关掉程序再打开」准备的：成熟店铺拉一次全店活动要一分钟，
+    用户不可能每次开软件都等一遍。
     """
     now = time.time()
     with _AD_COVERAGE_LOCK:
         cached = _AD_COVERAGE_CACHE.get(shop_id)
     if cached and not refresh and now - cached["ts"] < _AD_COVERAGE_TTL:
         return cached["data"], True
+
+    if not refresh:
+        disk = _cov_disk_get(shop_id)
+        if disk:
+            with _AD_COVERAGE_LOCK:
+                _AD_COVERAGE_CACHE[shop_id] = {"ts": now, "data": disk}
+            return disk, True
 
     parents = db.get_parent_sku_map(shop_id)
     if not parents:
@@ -1086,6 +1153,7 @@ def _load_coverage(shop_id: str, days: int = 60, refresh: bool = False):
     payload = {"ok": True, "generated_at": datetime.datetime.now().isoformat(timespec="seconds"), **data}
     with _AD_COVERAGE_LOCK:
         _AD_COVERAGE_CACHE[shop_id] = {"ts": now, "data": payload}
+    _cov_disk_put(shop_id, payload)
     return payload, False
 
 
@@ -1099,7 +1167,526 @@ _PORTFOLIO_TTL = 600            # 10 分钟
 _PORTFOLIO_LOCK = threading.Lock()
 
 
+def _portfolio_list(shop_id: str, refresh: bool = False) -> List[Dict[str, str]]:
+    """读该店铺的广告组合列表（走同一份内存缓存，v2.26）。
+
+    ``GET /api/shops/{shop_id}/portfolios`` 和「组合改名」共用这个缓存，
+    切页 / 重算预览不会反复打接口。
+    """
+    from core import portfolio as pf
+
+    now = time.time()
+    with _PORTFOLIO_LOCK:
+        cached = _PORTFOLIO_CACHE.get(shop_id)
+    if cached and not refresh and now - cached["ts"] < _PORTFOLIO_TTL:
+        return cached["data"]
+
+    items = pf.list_portfolios(shop_id)
+    with _PORTFOLIO_LOCK:
+        _PORTFOLIO_CACHE[shop_id] = {"ts": now, "data": items}
+    return items
+
+
+# ===========================================================================
+# 产品总览（v2.25）
+# ===========================================================================
+# 一个父体一行：基础资料来自本地 products 表（零请求），经营数据复用
+# core.product_sales 的报表 + 订单取数（一次拿全店，不是逐个商品抓）。
+class ProductBoardCostRequest(BaseModel):
+    """表格里直接填「单件成本」，用于算毛利。"""
+
+    shop_id: str
+    parent_sku: str
+    unit_cost: float = 0
+
+
+class ProductBoardPauseRequest(BaseModel):
+    """批量暂停广告。
+
+    两种粒度：
+    - ``campaign_ids``：**活动级**，精确暂停勾选的那几条活动（展开行里勾的）
+    - ``parent_skus``：**父体级**，把这个父体下所有已开启活动都暂停
+
+    两者可以同时传，按活动去重。``campaign_ids`` 是**亚马逊 campaignId**
+    （15 位），暂停接口只认这个。
+    """
+
+    shop_id: str
+    parent_skus: List[str] = []
+    campaign_ids: List[str] = []
+    state: str = "paused"
+    dry_run: bool = False
+
+
+class ProductBoardCopyRequest(BaseModel):
+    """批量复制广告。
+
+    - ``campaign_ids``：**活动级**，复制勾选的那几条（亚马逊 campaignId）
+    - ``parent_skus``：**父体级**，每个父体挑花费最高的 ``max_per_parent`` 条
+    """
+
+    shop_id: str
+    parent_skus: List[str] = []
+    campaign_ids: List[str] = []
+    start_date: str = ""
+    end_date: str = ""
+    max_per_parent: int = 1
+    dry_run: bool = False          # True = 只返回将要创建的活动，不真的建
+
+
+@app.get("/api/product-board/periods")
+def product_board_periods():
+    """时间预设清单（前端下拉直接用，避免两边各写一份）。"""
+    from core import product_board as pb
+
+    return {"ok": True, "periods": pb.PRESETS, "max_days": pb.MAX_SPAN_DAYS}
+
+
+@app.get("/api/product-board/rows")
+def product_board_rows(
+    shop_id: str,
+    preset: str = "last30",
+    start: str = "",
+    end: str = "",
+    refresh: int = 0,
+    coverage: int = 0,
+):
+    """产品总览表格数据。
+
+    - ``preset``：today / yesterday / last7 / last30 / this_month / last_month
+      / last180 / ytd；传了 ``start`` + ``end`` 则以自定义区间为准
+    - ``refresh=1``：跳过缓存重新打赛狐
+    - ``coverage=1``：顺带读取广告开启状态（慢，成熟店铺 1~2 分钟）
+
+    ``coverage=1`` 走 ``_load_coverage``，和自动广告页共用同一份 10 分钟缓存：
+    重复点「读取广告状态」、切走再切回来都不用再等一分多钟。
+    """
+    from core import product_board as pb
+
+    period = pb.resolve_period(preset, start, end)
+    cov = None
+    cov_warning = ""
+    if coverage:
+        payload, _cached = _load_coverage(shop_id, days=60, refresh=bool(refresh))
+        if payload.get("ok"):
+            cov = payload.get("coverage") or {}
+        else:
+            # 读不到不是致命错误：经营数据照常返回，只是「广告活动」那列空着
+            cov_warning = payload.get("error") or "广告状态读取失败"
+    # 活动明细：主表多一列「开启花费」——只算现在开着的活动在本区间的花费。
+    # 和「广告活动」列同一份数据源，明细已有本地快照时只是读一次 JSON。
+    details = None
+    if cov:
+        try:
+            det = pb.build_all_campaign_details(
+                shop_id, period["start"], period["end"],
+                refresh=bool(refresh), coverage=cov,
+            )
+            if det.get("ok"):
+                details = det.get("by_parent") or {}
+            else:
+                cov_warning = cov_warning or (det.get("error") or "活动明细读取失败")
+        except Exception as exc:  # noqa: BLE001 - 明细读不到不影响主表
+            cov_warning = cov_warning or f"活动明细读取失败：{exc}"
+    data = pb.load_board(
+        shop_id,
+        period["start"],
+        period["end"],
+        refresh=bool(refresh),
+        with_coverage=bool(coverage) and cov is None,
+        coverage=cov,
+        campaign_details=details,
+    )
+    if cov_warning:
+        data.setdefault("warnings", []).append(cov_warning)
+    return {**data, "period": period}
+
+
+@app.get("/api/product-board/campaigns")
+def product_board_campaigns(
+    shop_id: str,
+    parent_sku: str,
+    start: str = "",
+    end: str = "",
+    refresh: int = 0,
+):
+    """展开某个父体时，返回它名下的全部广告活动（含花费、状态、配置）。
+
+    数据来源和「出单复制广告」完全一致：全店活动 → 按活动名归父体 →
+    补广告商品 / 搜索词得到完整配置。区别只是这里不要求父体出单。
+    """
+    from core import product_board as pb
+
+    period = pb.resolve_period("last30", start, end)
+    data = pb.load_parent_campaigns(
+        shop_id, parent_sku, period["start"], period["end"], refresh=bool(refresh)
+    )
+    return {**data, "range": {"start": period["start"], "end": period["end"]}}
+
+
+@app.post("/api/product-board/cost")
+def product_board_save_cost(req: ProductBoardCostRequest):
+    """保存单件成本（0 表示清空）。"""
+    from core import product_board as pb
+
+    try:
+        saved = pb.set_cost(req.shop_id, req.parent_sku, req.unit_cost)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **saved}
+
+
+@app.post("/api/product-board/pause-ads")
+def product_board_pause_ads(req: ProductBoardPauseRequest):
+    """批量关闭选中父体的广告活动（暂停，不归档）。
+
+    只处理**已开启**的活动。父体下没有已开启活动就跳过，不算失败 ——
+    用户批量勾选时不可能逐个确认每个品有没有开广告。
+
+    「恢复开启」没做：暂停的活动要重新开，得先确认预算和竞价还是不是
+    当初那套，静默恢复容易一下子把预算烧回去。要开新广告请走「复制广告」。
+    """
+    if not req.parent_skus and not req.campaign_ids:
+        raise HTTPException(status_code=400, detail="请至少勾选一条广告活动或一个父 SKU")
+    if req.state != "paused":
+        raise HTTPException(
+            status_code=400,
+            detail="这里只支持关闭广告；要恢复暂停的活动请到赛狐后台或复制一条新的",
+        )
+
+    targets: List[Dict[str, str]] = []
+    skipped: List[Dict[str, str]] = []
+    seen: set = set()
+
+    # 1) 活动级：展开行里直接勾的那几条，最精确，也最快（不用读全店广告状态）
+    for cid in req.campaign_ids:
+        key = str(cid or "").strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        targets.append({"parent_sku": "", "campaign_id": key})
+
+    # 2) 父体级：把整个父体下已开启的活动都算上
+    if req.parent_skus:
+        payload, _cached = _load_coverage(req.shop_id, days=60, refresh=False)
+        if not payload.get("ok"):
+            raise HTTPException(
+                status_code=400,
+                detail=payload.get("error") or "读取广告状态失败，无法批量操作",
+            )
+        coverage = payload.get("coverage") or {}
+        for sku in dict.fromkeys(str(s or "").strip() for s in req.parent_skus):
+            if not sku:
+                continue
+            cov = coverage.get(sku) or {}
+            cids = cov.get("enabled_campaign_ids") or []
+            if not cids:
+                skipped.append({"parent_sku": sku, "reason": "没有已开启的广告活动"})
+                continue
+            for cid in cids:
+                key = str(cid or "").strip()
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                targets.append({"parent_sku": sku, "campaign_id": key})
+
+    if req.dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "state": "paused",
+            "campaigns": len(targets),
+            "parents": len({t["parent_sku"] for t in targets}),
+            "targets": targets[:200],
+            "skipped": skipped,
+        }
+
+    if not targets:
+        return {
+            "ok": False,
+            "state": "paused",
+            "campaigns": 0,
+            "success": [],
+            "failed": [],
+            "skipped": skipped,
+            "error": "选中的父体都没有可关闭的活动",
+        }
+
+    shop = db.get_shop(req.shop_id) or {}
+    ctx = (sf.use_account(str(shop.get("account_id") or ""))
+           if shop.get("account_id") else contextlib.nullcontext())
+    with ctx:
+        result = sf.set_campaign_state(
+            [t["campaign_id"] for t in targets], state="paused", shop_id=req.shop_id
+        )
+
+    # 状态变了，广告覆盖缓存必须作废，否则表格还显示「已开启」
+    with _AD_COVERAGE_LOCK:
+        _AD_COVERAGE_CACHE.pop(req.shop_id, None)
+    # 展开行用的活动列表也缓存了 state，一并作废
+    try:
+        from core import product_board as pb
+
+        pb.clear_campaign_cache(req.shop_id)
+    except Exception:  # noqa: BLE001 - 清缓存失败不能影响操作结果
+        pass
+
+    return {
+        "ok": result["ok"],
+        "state": "paused",
+        "campaigns": result["total"],
+        "success": result["success"],
+        "failed": result["failed"],
+        "skipped": skipped,
+        "message": (
+            f"已暂停 {len(result['success'])} 条活动"
+            + (f"，{len(result['failed'])} 条失败" if result["failed"] else "")
+        ),
+    }
+
+
+@app.post("/api/product-board/copy-ads")
+def product_board_copy_ads(req: ProductBoardCopyRequest):
+    """批量复制广告：每个父体挑花费最高的已开启活动，按原配置再建一条。
+
+    复用 ``core.ad_copy`` 的配置抽取与载荷生成，和「出单复制广告」是同一套
+    逻辑；区别只是这里不依赖出单，直接按父体筛活动。
+    """
+    from core import ad_copy as adc
+
+    if not req.parent_skus and not req.campaign_ids:
+        raise HTTPException(status_code=400, detail="请至少勾选一条广告活动或一个父 SKU")
+    start_date, end_date = _ad_copy_range(req.start_date, req.end_date)
+    wanted = {str(s or "").strip() for s in req.parent_skus if str(s or "").strip()}
+    wanted_cids = {str(c or "").strip() for c in req.campaign_ids if str(c or "").strip()}
+    if not wanted and not wanted_cids:
+        raise HTTPException(status_code=400, detail="请至少勾选一条广告活动或一个父 SKU")
+
+    parents = db.get_parent_sku_map(req.shop_id)
+    if not parents:
+        raise HTTPException(status_code=400, detail="本地库暂无该店铺商品，请先同步商品")
+
+    shop = db.get_shop(req.shop_id) or {}
+    ctx = (sf.use_account(str(shop.get("account_id") or ""))
+           if shop.get("account_id") else contextlib.nullcontext())
+    limit = max(1, min(int(req.max_per_parent or 1), 5))
+
+    with ctx:
+        campaigns = sf.fetch_all_campaigns(
+            req.shop_id, start_date, end_date, status_list=["enabled"]
+        )
+        # 两种粒度：勾了具体活动就精确复制那几条；只勾父体就每个父体挑花费最高的 N 条
+        target_campaigns: List[Dict[str, Any]] = []
+        for camp in campaigns:
+            cid = str(camp.get("campaignId") or "")
+            if cid and cid in wanted_cids:
+                target_campaigns.append(camp)
+                continue
+            if wanted:
+                name = str(camp.get("name") or camp.get("campaignName") or "")
+                if adc.parent_from_campaign_name(name, parents.keys()) in wanted:
+                    target_campaigns.append(camp)
+
+        if not target_campaigns:
+            return {
+                "ok": False,
+                "created": 0,
+                "failures": [],
+                "message": "选中的活动 / 父体在区间内没有已开启的广告活动",
+            }
+
+        cids = [str(c.get("campaignId") or "") for c in target_campaigns]
+        cids = [c for c in cids if c]
+        ad_products = sf.fetch_ad_products(
+            shop_id=req.shop_id, campaign_ids=cids,
+            start_date=start_date, end_date=end_date,
+        )
+        search_rows = sf.fetch_search_terms(
+            req.shop_id, cids, start_date, end_date, "searchKeyword"
+        )
+        index = adc.build_campaign_index(
+            target_campaigns, ad_products, search_rows, parents
+        )
+
+        existing = [str(c.get("name") or "") for c in campaigns]
+        reserved = {n.lower() for n in existing if n}
+        created = 0
+        failures: List[Dict[str, Any]] = []
+        done_parents: List[str] = []
+        previews: List[Dict[str, Any]] = []
+
+        for parent, entries in index.items():
+            if wanted_cids:
+                # 活动级：勾了哪条复制哪条，不按父体数量截断
+                cfgs = [cfg for cid, cfg in entries.items() if cid in wanted_cids]
+            else:
+                cfgs = sorted(
+                    entries.values(),
+                    key=lambda c: float((c.get("performance") or {}).get("ad_cost") or 0),
+                    reverse=True,
+                )[:limit]
+            for cfg in cfgs:
+                try:
+                    new_name = adc.next_copy_name(cfg.get("name") or "广告活动", reserved)
+                    payloads = adc.copy_payloads(cfg, req.shop_id, new_name)
+                except Exception as exc:  # noqa: BLE001 - 配置不完整也写进失败集
+                    failures.append({
+                        "parent_sku": parent,
+                        "campaign_name": cfg.get("name") or "",
+                        "reason": str(exc),
+                    })
+                    continue
+                for payload in payloads:
+                    payload_name = str((payload.get("spCampaignInfo") or {}).get("name") or "")
+                    if payload_name:
+                        reserved.add(payload_name.lower())
+                    if req.dry_run:
+                        info = payload.get("spCampaignInfo") or {}
+                        target = payload.get("spTargetInfo") or {}
+                        previews.append({
+                            "parent_sku": parent,
+                            "source_name": cfg.get("name") or "",
+                            "new_name": payload_name or new_name,
+                            "daily_budget": info.get("dailyBudget"),
+                            "strategy": info.get("strategy"),
+                            "auto_target": bool(target.get("autoTarget")),
+                            "keyword_count": len(target.get("keywordTarget") or []),
+                            "product_count": len(target.get("productTarget") or []),
+                        })
+                        continue
+                    try:
+                        resp = sf.create_sp_ad(payload)
+                        checked = sf.check_create_result(resp)
+                        if checked.get("ok"):
+                            created += 1
+                            if parent not in done_parents:
+                                done_parents.append(parent)
+                        else:
+                            failures.append({
+                                "parent_sku": parent,
+                                "campaign_name": payload_name or new_name,
+                                "reason": str(checked.get("message") or "创建失败")[:300],
+                            })
+                    except Exception as exc:  # noqa: BLE001
+                        failures.append({
+                            "parent_sku": parent,
+                            "campaign_name": payload_name or new_name,
+                            "reason": str(exc)[:300],
+                        })
+
+    if req.dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "created": 0,
+            "preview": previews,
+            "failures": failures,
+            "message": f"将创建 {len(previews)} 条广告活动（预览，未执行）",
+        }
+
+    return {
+        "ok": created > 0 and not failures,
+        "created": created,
+        "parents": len(done_parents),
+        "failures": failures,
+        "message": f"已创建 {created} 条广告活动"
+                   + (f"，{len(failures)} 条失败" if failures else ""),
+    }
+
+
+@app.get("/api/product-board/campaigns-all")
+def product_board_campaigns_all(
+    shop_id: str,
+    preset: str = "last30",
+    start: str = "",
+    end: str = "",
+    refresh: int = 0,
+):
+    """一次取全店广告活动明细，按父体分好，前端展开行直接本地渲染。
+
+    活动列表接口本身带花费 / 订单 / 销售额，所以不需要逐父体再打接口。
+    结果落本地快照 30 分钟，重复打开不用等。
+    """
+    from core import product_board as pb
+
+    period = pb.resolve_period(preset, start, end)
+    # 覆盖率缓存里有 campaignId → 父体的准确归属，有就顺手带上；
+    # 没有也不触发新请求（展开行靠活动名前缀认领即可）。
+    cov_map: Dict[str, Any] = {}
+    now = time.time()
+    with _AD_COVERAGE_LOCK:
+        hit = _AD_COVERAGE_CACHE.get(shop_id)
+    if hit and now - hit["ts"] < _AD_COVERAGE_TTL:
+        cov_map = hit["data"].get("coverage") or {}
+    data = pb.build_all_campaign_details(
+        shop_id, period["start"], period["end"],
+        refresh=bool(refresh), coverage=cov_map,
+    )
+    return {**data, "shop_id": shop_id,
+            "range": {"start": period["start"], "end": period["end"]}}
+
+
+@app.get("/api/product-board/export")
+def product_board_export(
+    shop_id: str,
+    preset: str = "last30",
+    start: str = "",
+    end: str = "",
+    coverage: int = 0,
+):
+    """把当前区间导成 CSV（Excel 可直接打开）。
+
+    ``coverage=1`` 时品名优先用广告活动名里的那个，跟界面显示保持一致
+    （走覆盖率缓存，不会再等一分钟）。
+    """
+    from core import product_board as pb
+
+    period = pb.resolve_period(preset, start, end)
+    cov_map = None
+    details = None
+    if coverage:
+        payload, _cached = _load_coverage(shop_id, days=60)
+        if payload.get("ok"):
+            cov_map = payload.get("coverage") or None
+        if cov_map:
+            det = pb.build_all_campaign_details(
+                shop_id, period["start"], period["end"], coverage=cov_map
+            )
+            if det.get("ok"):
+                details = det.get("by_parent") or {}
+    data = pb.load_board(
+        shop_id, period["start"], period["end"],
+        coverage=cov_map, campaign_details=details,
+    )
+    if not data.get("ok"):
+        raise HTTPException(status_code=400, detail=data.get("error") or "导出失败")
+
+    headers = [
+        "父SKU", "父ASIN", "MSKU", "品名", "商品库品名", "在线状态",
+        "销量", "订单数", "销售额", "广告花费", "广告销售额", "ACOS", "TACOS",
+        "今日广告花费", "昨日广告花费", "单件成本", "毛利润", "毛利率",
+        "开启广告花费",
+    ]
+    lines = [",".join(headers)]
+    for r in data["rows"]:
+        lines.append(",".join(_csv_cell(v) for v in (
+            r["parent_sku"], r["parent_asin"], r["msku"],
+            r.get("campaign_title") or r["title"], r["title"], r["status_label"],
+            r["qty"], r["orders"], r["sales"], r["ad_cost"], r["ad_sales"],
+            r["acos"], r["tacos"], r["today_cost"], r["yday_cost"],
+            r["unit_cost"], r["profit"], r["profit_rate"], r.get("ad_cost_on"),
+        )))
+
+    filename = f"product_board_{shop_id}_{period['start']}_{period['end']}.csv"
+    return Response(
+        content="\ufeff" + "\r\n".join(lines),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @app.get("/api/shops/{shop_id}/portfolios")
+
 def get_portfolios(shop_id: str, refresh: int = 0):
     """返回该店铺可选的广告组合列表（用于「移动到广告组合」下拉）。"""
     from core import portfolio as pf
@@ -1203,6 +1790,88 @@ def move_to_portfolio(req: MovePortfolioRequest):
         "failed_ids": result.get("failed_ids") or [],
         "skipped": skipped,
     }
+
+
+# ===========================================================================
+# 广告组合客单价排名与批量改名（v2.26）
+# ===========================================================================
+# 全部逻辑在 core/portfolio_rename.py：组合 → 活动 → 广告商品 → 父 SKU →
+# 客单价中位数 → 排名 → 新名字。这里只负责账号上下文、参数校验和日志查询。
+@app.post("/api/portfolio-rename/preview")
+def portfolio_rename_preview(req: PortfolioRenamePreviewRequest):
+    """生成改名预览（不写任何数据）。
+
+    网络请求：每个组合 1~2 次活动列表 + ⌈活动数/80⌉ 次广告商品 + 1 次全店
+    活动名（判重名）。单组合通常 4~10 秒。
+    """
+    from core import portfolio_rename as prn
+
+    shop_id = (req.shop_id or "").strip()
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="缺少 shop_id")
+    portfolio_ids = [str(x).strip() for x in (req.portfolio_ids or []) if str(x).strip()]
+    if not portfolio_ids:
+        raise HTTPException(status_code=400, detail="请先勾选至少一个广告组合")
+
+    if not sf.has_valid_cookies():
+        return {"ok": False, "rows": [], "error": "赛狐 Cookie 未配置或已过期，请先登录"}
+
+    shop = db.get_shop(shop_id) or {}
+    acc_id = shop.get("account_id") or ""
+    ctx = sf.use_account(acc_id) if acc_id else contextlib.nullcontext()
+    try:
+        with ctx:
+            portfolios = _portfolio_list(shop_id)
+            data = prn.build_preview(
+                shop_id,
+                portfolios,
+                portfolio_ids,
+                include_paused=bool(req.include_paused),
+                keep_old_date=bool(req.keep_old_date),
+            )
+    except Exception as exc:  # noqa: BLE001 - 统一降级成前端可读的错误
+        return {"ok": False, "rows": [], "error": f"生成预览失败：{exc}"}
+    return data
+
+
+@app.post("/api/portfolio-rename/apply")
+def portfolio_rename_apply(req: PortfolioRenameApplyRequest):
+    """批量改名（分批调用，每批 20 条由前端控制）。
+
+    - 只接受勾选且无异常的行；服务端再校验一次长度 / 空值 / 与原名相同
+    - 串行 + 0.3 秒间隔，避免触发赛狐限流
+    - 每条的改名前后的对照都写本地 ``campaign_rename_log``
+    """
+    from core import portfolio_rename as prn
+
+    shop_id = (req.shop_id or "").strip()
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="缺少 shop_id")
+    items = [dict(x) for x in (req.items or []) if isinstance(x, dict)]
+    if not items:
+        raise HTTPException(status_code=400, detail="没有要改名的活动")
+
+    if not sf.has_valid_cookies():
+        return {"ok": False, "error": "赛狐 Cookie 未配置或已过期，请先登录",
+                "success": [], "failed": []}
+
+    shop = db.get_shop(shop_id) or {}
+    acc_id = shop.get("account_id") or ""
+    ctx = sf.use_account(acc_id) if acc_id else contextlib.nullcontext()
+    with ctx:
+        return prn.apply_renames(shop_id, items, batch_id=req.batch_id)
+
+
+@app.get("/api/portfolio-rename/log")
+def portfolio_rename_log(shop_id: str = "", limit: int = 200):
+    """最近 N 条改名前后的对照记录（新的在前），用于排查 / 回滚。"""
+    from core import portfolio_rename as prn
+
+    try:
+        rows = prn.log_list(shop_id.strip(), limit)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "rows": [], "error": str(exc)}
+    return {"ok": True, "rows": rows}
 
 
 # ===========================================================================
@@ -2835,6 +3504,91 @@ def rematch_names(payload: RematchRequest):
         "hit_count": len(hit_skus),
         "miss_count": len(miss_skus),
         "dict_total": len(noun_matcher.dictionary),
+    }
+
+
+class DictSuggestApply(BaseModel):
+    """把勾选的词库建议写回词库。"""
+
+    shop_id: str = ""
+    entries: List[DictEntry] = []
+    #: 顺便把商品库里已存的旧品名刷新掉（默认刷）
+    refresh_names: bool = True
+
+
+@app.get("/api/dictionary/suggest")
+def suggest_dictionary(shop_id: str, refresh: int = 0, days: int = 60):
+    """用广告活动名反哺词库：找缺词 / 疑似错词（v2.25）。
+
+    活动名是运营手打的中文品名，等于一份「人工标注」，拿它跟词库结果对照，
+    就能找出词库里没有的词、以及明显翻错的词。判定逻辑在
+    :mod:`core.dict_learn`，这里只负责取数据。
+
+    需要先能读到广告状态（会顺带拉到全店活动名），所以复用了覆盖率缓存；
+    ``refresh=1`` 强制重拉。
+    """
+    from core import dict_learn
+
+    shop_id = str(shop_id or "").strip()
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="缺少 shop_id")
+
+    products = db.get_products_by_shop(shop_id)
+    if not products:
+        return {"ok": False, "error": "本地库暂无该店铺商品，请先同步商品"}
+
+    payload, cached = _load_coverage(shop_id, days=max(7, min(int(days or 60), 180)),
+                                     refresh=bool(refresh))
+    if not payload.get("ok"):
+        return {
+            "ok": False,
+            "error": payload.get("error") or "广告状态读取失败，拿不到活动名",
+            "coverage_cached": cached,
+        }
+    result = dict_learn.scan(products, payload.get("coverage") or {})
+    return {
+        "ok": True,
+        "shop_id": shop_id,
+        "coverage_cached": cached,
+        "dict_total": len(noun_matcher.dictionary),
+        **result,
+    }
+
+
+@app.post("/api/dictionary/suggest/apply")
+def apply_dictionary_suggest(entry: DictSuggestApply):
+    """导入勾选的词库建议，并按新词库刷新商品库里已存的品名。"""
+    data: Dict[str, str] = {}
+    for e in entry.entries or []:
+        ja, zh = str(e.ja or "").strip(), str(e.zh or "").strip()
+        if ja and zh and ja != zh:
+            data[ja] = zh
+    if not data:
+        raise HTTPException(status_code=400, detail="没有可导入的词条")
+
+    imported = noun_matcher.update_dictionary(data)
+
+    updated = 0
+    if entry.refresh_names and entry.shop_id:
+        # 一个父体只认第一个能匹配出名字的子体，和 core.product_board.group_products
+        # 的口径保持一致，否则父体名会在两个模块里对不上。
+        mapping: Dict[str, str] = {}
+        for row in db.get_products_by_shop(entry.shop_id):
+            parent = str(row.get("parent_sku") or "").strip()
+            raw = str(row.get("raw_title") or "").strip()
+            if not parent or not raw or parent in mapping:
+                continue
+            zh = noun_matcher.match_noun_only(raw) or noun_matcher.match_first_noun(raw)
+            if zh:
+                mapping[parent] = zh
+        updated = db.update_clean_zh_names(entry.shop_id, mapping)
+
+    return {
+        "ok": True,
+        "imported": imported.get("imported", 0),
+        "purged": imported.get("purged", []),
+        "dict_total": imported.get("total", len(noun_matcher.dictionary)),
+        "names_updated": updated,
     }
 
 
