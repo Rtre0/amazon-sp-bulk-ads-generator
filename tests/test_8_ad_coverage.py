@@ -110,9 +110,10 @@ for pk in PARENTS:
     entry = cov[pk]
     check(f"{pk} 结构完整",
           set(entry) == {"enabled", "state", "campaigns", "paused_campaigns",
-                         "enabled_campaign_ids",
+                         "enabled_campaign_ids", "shared_campaign_ids",
                          "auto_count", "manual_count", "other_count",
-                         "business_count", "business_paused", "business_campaigns"},
+                         "business_count", "business_paused", "business_campaigns",
+                         "campaign_title"},
           str(sorted(entry)))
     check(f"{pk} 活动名最多 3 个", len(entry["campaigns"]) <= 3)
 
