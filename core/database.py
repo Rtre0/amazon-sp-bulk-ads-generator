@@ -607,6 +607,30 @@ def get_products_by_shop(shop_id: str) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def update_clean_zh_names(shop_id: str, mapping: Dict[str, str]) -> int:
+    """按父 SKU 批量改商品的中文品名，返回实际更新的行数。
+
+    词库补了新词之后要顺手把库里已经存下的品名刷新掉，否则界面还是旧名字 ——
+    ``insert_product`` 是「已存在就跳过」，不会覆盖用户已经看惯的名字，所以
+    刷新只能走这里。一个父体下所有子体一起改，保持品名一致。
+    """
+    if not mapping:
+        return 0
+    conn = get_conn()
+    changed = 0
+    for parent_sku, zh in mapping.items():
+        name = str(zh or "").strip()
+        if not parent_sku or not name:
+            continue
+        cur = conn.execute(
+            "UPDATE products SET clean_zh_name=? WHERE shop_id=? AND parent_sku=?",
+            (name, shop_id, str(parent_sku)),
+        )
+        changed += cur.rowcount or 0
+    conn.commit()
+    return changed
+
+
 def get_products_grouped_by_parent(shop_id: str) -> List[Dict[str, Any]]:
     """按父 SKU 聚合商品（父体 + 子体列表），供自动广告模块使用。"""
     conn = get_conn()

@@ -46,6 +46,10 @@ _SITE_HAUL = "amazonhaul"
 CAMPAIGN_BATCH_SIZE = 80
 #: 每批广告商品最多翻多少页（500/页，够覆盖单批 80 个活动的全部商品）
 AD_PRODUCT_MAX_PAGES = 10
+#: 一条活动覆盖多少个父体就算「大杂烩」。店铺里有把几十个父体的商品塞进
+#: 一条活动的做法（`zln大杂烩6` 一条挂 43 个父体），它的名字是批次名、
+#: 花费也没法按父体拆。这里不追求精确识别，超过 5 个就当共享活动忽略掉。
+SHARED_CAMPAIGN_PARENT_LIMIT = 5
 
 
 def _norm_sku(value: Any) -> str:
@@ -140,6 +144,114 @@ def _campaign_name(campaign: Dict[str, Any]) -> str:
     return ""
 
 
+# ---------------------------------------------------------------------------
+# 活动名 → 品名（v2.25）
+# ---------------------------------------------------------------------------
+# 店铺里的活动名基本是「父SKU_品名_档位_日期」这么拼的，实测形态：
+#
+#   tt31_物置小屋_高客单_20261014
+#   mj1010_柜子 展示架_高客单_20261014-重开1
+#   TT95-花园桌椅-20260602-17:40:24_4
+#   mj295 模特 - 2025/7/23 10:28:02.155 复制 1
+#   tt80-高尔夫练习毯 高客单_手动_パターマッチ_精准匹配
+#
+# 商品库里的标题是亚马逊日文原名 + 机翻中文，经常又长又错；活动名是运营自己
+# 手打的，短且准。所以表格优先显示活动名里的品名，商品库标题退到 tooltip。
+
+#: 只有**整段就是**一个噪音词时才跳过。绝不能用「含子串」判噪音 ——
+#: 店铺实测活动名 `bl107_手动浮漂_低客单_20261010`，品名就叫「手动浮漂」，
+#: 早期规则见「手动」就扔，结果退回商品库标题「方向盘」，用户一眼看出不对。
+#: 同理「手動ウインチ」「自動給餌器」都是真实品名。
+_NOISE_WORD_RE = re.compile(
+    r"^(?:sp|sb|sd|asin|auto|manual|copy|a|b|c|"
+    r"自动|手动|自动投放|手动投放|自动广告|手动广告|广告|投放|关键词|"
+    r"精准|广泛|词组|精准匹配|广泛匹配|词组匹配|匹配|"
+    r"复制|跑量|新品|测试|重开|"
+    r"高客单|中客单|低客单|客单|大单|中单|小单)\d*$",
+    re.I,
+)
+#: 活动名里的日期 / 时间戳：8 位日期、2025/7/23、17:40:24、.155 等
+_NAME_DATE_RE = re.compile(
+    r"(\d{8}|\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[:：]\d{2}(?:[:：]\d{2})?(?:\.\d+)?)"
+)
+#: 开头的 SKU（父 SKU 没传时兜底）：tt31 / mj1010 / hlx007 / TT95
+_NAME_SKU_RE = re.compile(r"^[A-Za-z]{1,5}\d{1,6}(?=[-_—ー\s])")
+
+
+def _part_is_noise(part: str) -> bool:
+    """判断一个分隔段是不是噪音（日期、纯数字、客单档、投放类型…）。"""
+    text = part.strip(" .·、,，|/\\()（）[]【】")
+    if not text:
+        return True
+    if _NAME_DATE_RE.search(text):
+        return True
+    if re.fullmatch(r"[\d.]+", text):
+        return True
+    words = [w for w in text.split() if w]
+    return bool(words) and all(_NOISE_WORD_RE.fullmatch(w) for w in words)
+
+
+def is_noise_word(text: str) -> bool:
+    """整段就是一个噪音词吗（``高客单`` / ``自动`` / ``复制2`` / 日期…）。
+
+    对外暴露给「活动名解析」用：v2.26 的组合改名要判断名称里的
+    「隶属于」段是不是真的组合名，还是运营顺手写的客单档 / 投放类型。
+    和 :func:`_part_is_noise` 同源，避免两处规则漂移。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return True
+    return _part_is_noise(raw)
+
+
+def _trim_noise_words(part: str) -> str:
+    """段内再去一次尾缀噪音：「高尔夫练习毯 高客单」→「高尔夫练习毯」。"""
+    words = [w for w in part.split() if w]
+    while words and _NOISE_WORD_RE.fullmatch(words[-1]):
+        words.pop()
+    while words and _NOISE_WORD_RE.fullmatch(words[0]):
+        words.pop(0)
+    return " ".join(words).strip()
+
+
+def product_name_from_campaign(name: str, parent_sku: str = "") -> str:
+    """从广告活动名里抽出品名，抽不出来返回空串。
+
+    >>> product_name_from_campaign("tt31_物置小屋_高客单_20261014", "tt31")
+    '物置小屋'
+    >>> product_name_from_campaign("TT95-花园桌椅-20260602-17:40:24_4")
+    '花园桌椅'
+    >>> product_name_from_campaign("mj1010_柜子 展示架_高客单_20261014-重开1")
+    '柜子 展示架'
+    """
+    text = str(name or "").strip()
+    if not text:
+        return ""
+    sku = str(parent_sku or "").strip()
+    if sku:
+        # 父 SKU 可能写在开头（`tt31_` / `mj295 ` / `TT95-`），也可能不写
+        text = re.sub(
+            r"^\s*" + re.escape(sku) + r"\s*[-_—ー\s]\s*", "", text, flags=re.I
+        )
+    text = _NAME_SKU_RE.sub("", text).strip()
+    if not text:
+        return ""
+
+    # 分隔符只认 ASCII 的 `_ -`、破折号和逗号。**不能把日文长音符「ー」当分隔**：
+    # 「マンホール蓋」会被切成「マンホ」+「ル蓋」，品名直接缺一半。
+    parts = [
+        p for p in re.split(r"[_\-—,，|/\\]+", text)
+        if p and p.strip()
+    ]
+    for part in parts:
+        if _part_is_noise(part):
+            continue
+        cleaned = _trim_noise_words(part.strip())
+        if cleaned and not _part_is_noise(cleaned):
+            return cleaned
+    return ""
+
+
 def build_coverage(
     parents: Dict[str, Iterable[str]],
     campaigns: List[Dict[str, Any]],
@@ -159,7 +271,8 @@ def build_coverage(
         "other_count": 类型不明的已开启活动数,
         "business_count": 已开启的**企业购**活动数,
         "business_paused": 暂停的企业购活动数,
-        "business_campaigns": [已开启的企业购活动名]}}``
+        "business_campaigns": [已开启的企业购活动名],
+        "campaign_title": 从活动名里抽出来的品名（抽不出来是空串）}}``
 
     ``auto_count`` / ``manual_count`` / ``business_count`` 都按**活动**计数
     （同一父体多个子体挂在同一个活动里只算 1 条）。前两个依据 ``targetingType``，
@@ -192,10 +305,11 @@ def build_coverage(
     result: Dict[str, Dict[str, Any]] = {
         str(pk): {"enabled": False, "state": "none",
                   "campaigns": [], "paused_campaigns": [],
-                  "enabled_campaign_ids": [],
+                  "enabled_campaign_ids": [], "shared_campaign_ids": [],
                   "auto_count": 0, "manual_count": 0, "other_count": 0,
                   "business_count": 0, "business_paused": 0,
-                  "business_campaigns": []}
+                  "business_campaigns": [],
+                  "campaign_title": ""}
         for pk in parents.keys()
     }
 
@@ -203,6 +317,10 @@ def build_coverage(
     # 避免同一活动下的多个子体把计数放大。
     enabled_cids: Dict[str, set] = {}
     paused_cids: Dict[str, set] = {}
+    # 一条活动挂了几个父体：店铺里有「大杂烩」活动，一条活动投十几个父体的
+    # 商品。这种活动的名字是「zln大杂烩6」之类的批次名，不是品名，不能拿去
+    # 替换商品标题（否则沙发那一行会显示「zln大杂烩6」）。
+    cid_parents: Dict[str, set] = {}
 
     def _mark(parent_sku: str, cid: str) -> None:
         entry = result.get(parent_sku)
@@ -226,6 +344,7 @@ def build_coverage(
         if not cid:
             continue
         for parent_sku in sku_to_parents.get(ad_product_sku(row), ()):
+            cid_parents.setdefault(cid, set()).add(parent_sku)
             _mark(parent_sku, cid)
 
     # 2) 兜底：活动名里含父 SKU（广告商品接口偶尔返回空）
@@ -247,9 +366,35 @@ def build_coverage(
                 if parent_sku:
                     _mark(parent_sku, cid)
 
+    # 2.5) 剔掉「大杂烩」：一条活动挂超过 N 个父体。它的名字是批次名、花费
+    # 也没法按父体拆，用户明确说可以直接忽略 —— 不计入广告条数 / 状态 /
+    # 品名，也不进暂停名单（否则关一个父体会连带关掉别人几十个父体）。
+    shared_cids = {
+        cid for cid, cid_parent_set in cid_parents.items()
+        if len(cid_parent_set) > SHARED_CAMPAIGN_PARENT_LIMIT
+    }
+    if shared_cids:
+        for pk, entry in result.items():
+            mine = sorted(
+                cid for cid in shared_cids
+                if cid in enabled_cids.get(pk, set()) or cid in paused_cids.get(pk, set())
+            )
+            for cid in shared_cids:
+                enabled_cids.get(pk, set()).discard(cid)
+                paused_cids.get(pk, set()).discard(cid)
+            entry["shared_campaign_ids"] = mine
+            entry["enabled"] = bool(enabled_cids.get(pk, set()))
+            entry["campaigns"] = [
+                name_by_cid.get(c) or c for c in sorted(enabled_cids.get(pk, set()))
+            ][:3]
+            entry["paused_campaigns"] = [
+                name_by_cid.get(c) or c for c in sorted(paused_cids.get(pk, set()))
+            ][:3]
+
     # 3) 汇总状态：只要有一个 enabled 就算开启；否则有活动记为 paused
     for pk, entry in result.items():
         cids = enabled_cids.get(pk, set())
+        entry["enabled"] = bool(cids)
         auto = sum(1 for c in cids if type_by_cid.get(c) == _TYPE_AUTO)
         manual = sum(1 for c in cids if type_by_cid.get(c) == _TYPE_MANUAL)
         entry["auto_count"] = auto
@@ -279,6 +424,27 @@ def build_coverage(
             entry["state"] = "paused"
         else:
             entry["state"] = "none"
+        # 品名：从活动名里投票选一个（已开启的权重高）。商品库标题常是机翻的
+        # 日文原名，活动名反而是运营手打的准称，所以表格优先显示它。
+        # 「大杂烩」活动（一条挂超过 5 个父体）的名字是批次名，不参与投票。
+        votes: Dict[str, int] = {}
+        for cid in enabled_cids.get(pk, set()):
+            if len(cid_parents.get(cid, ())) > SHARED_CAMPAIGN_PARENT_LIMIT:
+                continue
+            title = product_name_from_campaign(name_by_cid.get(cid, ""), pk)
+            if title:
+                votes[title] = votes.get(title, 0) + 3
+        for cid in paused_cids.get(pk, set()):
+            if len(cid_parents.get(cid, ())) > SHARED_CAMPAIGN_PARENT_LIMIT:
+                continue
+            title = product_name_from_campaign(name_by_cid.get(cid, ""), pk)
+            if title:
+                votes[title] = votes.get(title, 0) + 1
+        if votes:
+            # 票数多的优先；票数相同时取更短的那个（短名一般才是品名本体）
+            entry["campaign_title"] = max(
+                votes.items(), key=lambda kv: (kv[1], -len(kv[0]))
+            )[0]
         # 只留前 3 个活动名，前端 tooltip 用
         entry["campaigns"] = entry["campaigns"][:3]
         entry["paused_campaigns"] = entry["paused_campaigns"][:3]
@@ -339,13 +505,24 @@ def fetch_coverage(
     coverage = build_coverage(parents, campaigns, ad_products)
     enabled = sum(1 for v in coverage.values() if v["enabled"])
     paused = sum(1 for v in coverage.values() if v["state"] == "paused")
+    # 亚马逊 campaignId → 赛狐内部 id 的映射。暂停 / 开启这类写操作必须用
+    # 内部 id（14 位），而 coverage 里给的是亚马逊 id（15 位），两者不能混。
+    # 放在顶层而不是每个父体里：同一个活动可能挂多个父体，重复存没意义。
+    internal_ids = {}
+    for camp in campaigns:
+        cid = _campaign_id(camp)
+        iid = _internal_id(camp)
+        if cid and iid:
+            internal_ids[cid] = iid
     return {
         "shop_id": shop_id,
         "range": {"start": start, "end": end},
         "campaigns": len(campaigns),
         "ad_products": len(ad_products),
         "coverage": coverage,
+        "internal_ids": internal_ids,
         "summary": {
+
             "total": len(coverage),
             "enabled": enabled,
             "paused": paused,

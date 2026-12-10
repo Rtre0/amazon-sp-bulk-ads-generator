@@ -132,6 +132,27 @@ def _num(value: Any, cast=float):
         return cast(0)
 
 
+#: 「区间销售额」在不同报表版本里的字段名。赛狐网页端那一列叫「销售额」，
+#: 底层字段名没有稳定文档，这里按优先级逐个试，命中即用。
+_SALES_KEYS = (
+    "productTotalSalesThis",
+    "totalSalesThis",
+    "salesAmountThis",
+    "orderTotalAmountThis",
+    "productSalesThis",
+    "salesThis",
+)
+
+
+def _pick(row: Dict[str, Any], keys: Iterable[str]) -> float:
+    """按候选字段名取第一个非空数值（取不到返回 0）。"""
+    for key in keys:
+        val = row.get(key)
+        if val not in (None, ""):
+            return _num(val, float)
+    return 0.0
+
+
 def resolve_range(days: int, today: Optional[datetime.date] = None) -> tuple:
     """把「近 N 天」换算成闭区间 ``(start, end)``，均含当天。
 
@@ -222,6 +243,11 @@ def build_metrics(
                 "ad_cost": 0.0,
                 "ad_clicks": 0,
                 "ad_sales": 0.0,
+                "sales": 0.0,
+                # 赛狐口径毛利：销售额 − 广告费 − 平台佣金 / 配送费（不含我们自己的采购成本）
+                "profit": 0.0,
+                # 赛狐里登记的采购成本。多数店铺没填，恒为 0，所以不能当唯一来源
+                "purchase_cost": 0.0,
                 "sessions": 0,
                 "cancelled": 0,
                 "refunds": 0,
@@ -234,6 +260,9 @@ def build_metrics(
         entry["ad_cost"] += _num(row.get("adCostThis"), float)
         entry["ad_clicks"] += _num(row.get("adClicksThis"), int)
         entry["ad_sales"] += _num(row.get("adTotalSalesThis"), float)
+        entry["sales"] += _pick(row, _SALES_KEYS)
+        entry["profit"] += _num(row.get("profitPriceThis"), float)
+        entry["purchase_cost"] += _num(row.get("purchaseCostThis"), float)
         entry["sessions"] += _num(row.get("sessionsThis"), int)
         # 取消单不计入 qty，但必须留痕 —— 否则「0 件」会让人以为数据漏了
         entry["cancelled"] += _num(row.get("cancelOrderNumThis"), int)
@@ -243,6 +272,9 @@ def build_metrics(
     for entry in out.values():
         entry["ad_cost"] = round(entry["ad_cost"], 2)
         entry["ad_sales"] = round(entry["ad_sales"], 2)
+        entry["sales"] = round(entry["sales"], 2)
+        entry["profit"] = round(entry["profit"], 2)
+        entry["purchase_cost"] = round(entry["purchase_cost"], 2)
 
     return out
 
@@ -269,7 +301,12 @@ def summarize(metrics: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         "cancelled_total": sum(v.get("cancelled", 0) for v in metrics.values()),
         "wasted_cost": round(wasted, 2),
         "total_cost": round(sum(v["ad_cost"] for v in metrics.values()), 2),
+        "total_sales": round(sum(float(v.get("sales") or 0) for v in metrics.values()), 2),
+        "total_ad_sales": round(
+            sum(float(v.get("ad_sales") or 0) for v in metrics.values()), 2
+        ),
     }
+
 
 
 def fetch_shop_orders(
@@ -423,6 +460,7 @@ def _blank_metric() -> Dict[str, Any]:
         "ad_cost": 0.0,
         "ad_clicks": 0,
         "ad_sales": 0.0,
+        "sales": 0.0,
         "sessions": 0,
         "cancelled": 0,
         "refunds": 0,
@@ -439,7 +477,24 @@ def fetch_shop_metrics(
     days: int = 90,
     asin_to_parent: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """拉某店铺的出单量 / 广告花费，返回前端可直接消费的结构。
+    """拉某店铺的出单量 / 广告花费（「近 N 天」入口）。
+
+    内部直接转给 :func:`fetch_shop_metrics_range`，保留这个签名是为了兼容
+    自动广告工作台已有的 ``/api/shops/{id}/sales-metrics`` 调用。
+    """
+    start, end = resolve_range(days)
+    data = fetch_shop_metrics_range(shop_id, start, end, asin_to_parent=asin_to_parent)
+    data["range"]["days"] = days
+    return data
+
+
+def fetch_shop_metrics_range(
+    shop_id: str,
+    start: str,
+    end: str,
+    asin_to_parent: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """拉某店铺在**任意闭区间**内的出单量 / 广告花费（产品总览用）。
 
     ``no_data`` 为 True 表示赛狐一行都没返回 —— 最常见的原因是**该店铺不在
     当前登录的赛狐账号下**（多账号场景），而不是「真的零销量」。前端必须把
@@ -451,9 +506,8 @@ def fetch_shop_metrics(
     - ``order``  —— 订单接口（默认，下单口径，含未发货，排除取消）
     - ``report`` —— 订单接口失败时退回报表口径（已发货），会在前端提示
 
-    两个接口并行拉取，365 天的总耗时按较慢的那个算，而不是相加。
+    两个接口并行拉取，区间越长的总耗时按较慢的那个算，而不是相加。
     """
-    start, end = resolve_range(days)
     mapping = asin_to_parent if asin_to_parent is not None else db.get_parent_asin_map(shop_id)
 
     orders: Optional[List[Dict[str, Any]]] = None
@@ -506,7 +560,7 @@ def fetch_shop_metrics(
 
     return {
         "shop_id": shop_id,
-        "range": {"start": start, "end": end, "days": days},
+        "range": {"start": start, "end": end, "days": _span_days(start, end)},
         "report_rows": len(rows),
         "order_rows": len(orders or []),
         "order_error": order_error,
@@ -518,3 +572,14 @@ def fetch_shop_metrics(
         "metrics": metrics,
         "summary": summarize(metrics),
     }
+
+
+def _span_days(start: str, end: str) -> int:
+    """闭区间天数（含首尾）；参数非法时按 1 天算，不让页面崩。"""
+    try:
+        d0 = datetime.date.fromisoformat(str(start))
+        d1 = datetime.date.fromisoformat(str(end))
+    except (TypeError, ValueError):
+        return 1
+    return max(1, (d1 - d0).days + 1)
+

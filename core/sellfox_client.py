@@ -22,6 +22,11 @@
 **创建（sellfox_sp_create_api.md）**
 - ``create_sp_auto_ad`` — 创建自动投放 SP 广告
 - ``create_sp_manual_ad`` — 创建手动关键词 SP 广告
+
+**写操作（v2.25 / v2.26 实测）**
+- ``set_campaign_state`` — 暂停 / 开启活动（``adCampaign/sp/updateState``）
+- ``rename_campaign`` / ``rename_campaigns`` — 活动改名
+  （``spCampaign/updateName``，form 编码，入参是赛狐内部 ``id``）
 """
 
 from __future__ import annotations
@@ -1198,6 +1203,106 @@ def fetch_all_campaigns(
     return all_rows
 
 
+def fetch_campaigns_by_portfolio(
+    shop_id: str,
+    portfolio_id: str,
+    start_date: str,
+    end_date: str,
+    page_size: int = 500,
+    max_pages: int = 10,
+) -> List[Dict[str, Any]]:
+    """只拉某个**广告组合**下的活动（v2.26）。
+
+    同一个 ``campaign/getAllCampaignData`` 接口，多传一个 ``portfolioId``
+    （单数、字符串）就只返回该组合的活动，``totalSize`` 也变成组合内的条数。
+    实测单店全量 4295 条要 9 页 / 13 秒，按组合拉一个 117 条的组合只要 1 页
+    / 0.6 秒 —— 组合改名是逐组合预览的，这个差别很关键。
+
+    ⚠️ 两个坑（实测）：
+    - ``portfolioIdList`` / ``portfolioIds`` 传数组**不生效**，会退回全店；
+    - ``statusList`` 也**不生效**，归档活动照样返回，必须调用方自己按
+      ``state`` 过滤。
+    """
+    pid = str(portfolio_id or "").strip()
+    if not pid:
+        return []
+
+    all_rows: List[Dict[str, Any]] = []
+    for page in range(1, max_pages + 1):
+        body = {
+            "shopIdList": [shop_id] if shop_id else [],
+            "adType": "sp",
+            "statusList": ["enabled", "paused"],
+            "startDate": start_date,
+            "endDate": end_date,
+            "orderField": "adCost",
+            "orderType": "desc",
+            "pageNo": page,
+            "pageSize": page_size,
+            "fromSingle": True,
+            "portfolioId": pid,
+        }
+        resp = post_json("campaign/getAllCampaignData", body)
+        rows = _rows(resp)
+        if not rows:
+            break
+        all_rows.extend(rows)
+
+        total = _total_size(resp)
+        if total and len(all_rows) >= total:
+            break
+        if len(rows) < page_size:
+            break
+        time.sleep(0.15)
+
+    return all_rows
+
+
+def fetch_campaign_names(
+    shop_id: str,
+    page_size: int = 500,
+    max_pages: int = 20,
+) -> List[Dict[str, Any]]:
+    """只拉「活动 ID + 名字 + 组合 + 状态」（v2.26）。
+
+    走 ``commonMultiShop/getCampaignList`` —— 每行只有 11 个字段，全店 3280 条
+    活动 7 页 1 秒就拉完；相比之下 ``getAllCampaignData`` 每行 120 多个指标，
+    全店要 13 秒。
+
+    用途：批量改名前的**同店铺重名校验**（只需要名字，不需要指标）。
+
+    ⚠️ 这个接口不返回归档活动（实测 3280 条 = 全量 4295 - 归档 1015），
+    也不返回 ``startDate`` 和赛狐内部 ``id`` —— 改名本身仍要用
+    :func:`fetch_campaigns_by_portfolio`。
+    """
+    all_rows: List[Dict[str, Any]] = []
+    for page in range(1, max_pages + 1):
+        body = {
+            "shopIdList": [shop_id] if shop_id else [],
+            "type": "sp",
+            "pageNo": page,
+            "pageSize": page_size,
+        }
+        resp = post_json("commonMultiShop/getCampaignList", body)
+        data = resp.get("data")
+        rows: List[Dict[str, Any]] = []
+        if isinstance(data, dict):
+            for key in ("list", "rows", "records"):
+                if isinstance(data.get(key), list):
+                    rows = data[key]
+                    break
+        elif isinstance(data, list):
+            rows = data
+        rows = [r for r in rows if isinstance(r, dict)]
+        if not rows:
+            break
+        all_rows.extend(rows)
+        if len(rows) < page_size:
+            break
+        time.sleep(0.1)
+    return all_rows
+
+
 def fetch_ad_products(
     shop_id: str,
     campaign_ids: List[str],
@@ -1732,3 +1837,188 @@ def filter_search_terms_by_date(
 ) -> List[Dict[str, Any]]:
     """二次过滤搜索词数据（确保日期精确匹配）。"""
     return [r for r in rows if r.get("reportDate") == target_date or not target_date]
+
+
+# ---------------------------------------------------------------------------
+# 活动开关（v2.25）：产品总览里「暂停广告」用
+# ---------------------------------------------------------------------------
+#: 实测路径。注意不是 ``spCampaign/updateState`` —— 那个是旧版猜的，
+#: 真实接口在 ``adCampaign/sp/updateState``（从赛狐前端 ad-manage 包里翻出来的）。
+_STATE_PATH = "adCampaign/sp/updateState"
+#: 成功码。这个接口成功时 ``code=0``、``data=null``。
+_STATE_OK_CODES = (0, "0")
+
+
+def _state_ok(resp: Dict[str, Any]) -> bool:
+    """判断开关接口是否成功。"""
+    return isinstance(resp, dict) and resp.get("code") in _STATE_OK_CODES
+
+
+def set_campaign_state(
+    campaign_ids: List[str],
+    state: str = "paused",
+    shop_id: str = "",
+    interval_sec: float = 0.15,
+) -> Dict[str, Any]:
+    """批量把广告活动改成指定状态（``paused`` / ``enabled``）。
+
+    对应接口：``POST adCampaign/sp/updateState``（CPC 网关）。
+
+    ⚠️ 入参 ``campaignId`` 是**亚马逊 campaignId**（15 位，如
+    ``269498970617677``），**不是**赛狐内部 ``id``（14 位）。
+    传内部 ID 会返回「对象不存在」—— 这一点已用真实活动双向验证过。
+
+    逐个调用而不是一次传数组：接口只接受单个 ``campaignId``，传数组会整批
+    报「广告活动ID不能为空」。逐个调用还能把失败原因精确到某个活动，
+    不会一条失败就全黑。
+
+    Returns:
+        ``{"ok", "state", "total", "success": [id], "failed": [{"id","error"}]}``。
+        ``ok`` 表示**全部成功**；部分成功时为 False 但 success 里仍有成功的 id。
+    """
+    ids = [str(c or "").strip() for c in (campaign_ids or [])]
+    ids = list(dict.fromkeys(c for c in ids if c))
+    state = str(state or "paused").strip().lower()
+    if not ids:
+        return {"ok": False, "state": state, "total": 0, "success": [],
+                "failed": [], "error": "没有要修改的活动"}
+    if state not in ("paused", "enabled"):
+        return {"ok": False, "state": state, "total": len(ids), "success": [],
+                "failed": [], "error": f"不支持的状态：{state}"}
+
+    success: List[str] = []
+    failed: List[Dict[str, str]] = []
+
+    for idx, cid in enumerate(ids):
+        if idx:
+            time.sleep(max(0.0, interval_sec))
+        body: Dict[str, Any] = {"campaignId": cid, "state": state}
+        if shop_id:
+            body["shopId"] = shop_id
+        try:
+            resp = post_json(_STATE_PATH, body)
+        except Exception as exc:  # noqa: BLE001 - 单个失败不影响其余
+            failed.append({"id": cid, "error": str(exc)[:200]})
+            continue
+        if _state_ok(resp):
+            success.append(cid)
+        else:
+            msg = str(resp.get("msg") or resp.get("message") or "").strip()
+            failed.append({"id": cid, "error": (msg or f"code={resp.get('code')}")[:200]})
+
+    return {
+        "ok": not failed,
+        "state": state,
+        "total": len(ids),
+        "success": success,
+        "failed": failed,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 活动改名（v2.26）：广告组合客单价排名 → 批量改名用
+# ---------------------------------------------------------------------------
+#: 实测路径（从赛狐前端 ``ads-management`` 包里翻出来的，和 updateState 同网关）。
+#: 注意是 **form 编码**（前端用的是 ``postForm``），不是 JSON。
+_RENAME_PATH = "spCampaign/updateName"
+#: 成功码。成功时 ``code=0``、``data=null``；id 不存在返回 ``360000 对象不存在``。
+_RENAME_OK_CODES = (0, "0")
+#: 改名是写操作，并发打接口必被限流。全局串行 + 间隔，和 set_campaign_state 一致。
+_RENAME_LOCK = threading.Lock()
+
+
+def rename_campaign(
+    shop_id: str,
+    campaign_id: str,
+    name: str,
+    internal_id: str = "",
+    timeout: int = 60,
+) -> Dict[str, Any]:
+    """把单个广告活动改成新名字。
+
+    Args:
+        shop_id: 店铺 ID
+        campaign_id: 亚马逊 ``campaignId``（15 位），仅用于回显 / 日志
+        name: 新活动名
+        internal_id: 赛狐内部 ``id``（如 ``10622998650``）。**接口认的是这个**，
+            不是亚马逊 campaignId —— 实测传亚马逊 ID 会返回「对象不存在」。
+
+    Returns:
+        ``{"ok": bool, "id": 亚马逊ID, "error": "..."}``
+
+    ⚠️ 亚马逊活动名上限 128 字符，超了会被后台截断或直接报错，调用方先校验。
+    """
+    cid = str(campaign_id or "").strip()
+    iid = str(internal_id or "").strip()
+    new_name = str(name or "").strip()
+    if not iid:
+        # 宁可不动，也不能拿亚马逊 ID 去顶内部 ID —— 万一哪天接口接受了，
+        # 改的就是另一个活动了。
+        return {"ok": False, "id": cid, "error": "缺少赛狐内部活动 ID，无法改名"}
+    if not new_name:
+        return {"ok": False, "id": cid, "error": "新活动名为空"}
+
+    body = {"shopId": str(shop_id or "").strip(), "id": iid, "name": new_name}
+    try:
+        resp = post_form(f"{GW_CPC}/{_RENAME_PATH}", body, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 - 网络/网关异常统一降级
+        return {"ok": False, "id": cid, "error": str(exc)[:200]}
+
+    if isinstance(resp, dict) and resp.get("code") in _RENAME_OK_CODES:
+        return {"ok": True, "id": cid, "error": ""}
+    msg = ""
+    if isinstance(resp, dict):
+        msg = str(resp.get("msg") or resp.get("message") or "").strip()
+        if not msg:
+            msg = f"code={resp.get('code')}"
+    return {"ok": False, "id": cid, "error": msg[:200]}
+
+
+def rename_campaigns(
+    shop_id: str,
+    items: List[Dict[str, Any]],
+    interval_sec: float = 0.3,
+) -> Dict[str, Any]:
+    """批量改名（**串行 + 限速**，绝不并发）。
+
+    Args:
+        items: ``[{"campaign_id", "internal_id", "name", "old_name"}]``
+
+    Returns:
+        ``{"ok", "total", "success": [{...}], "failed": [{...,"error"}]}``
+        ``ok`` 表示全部成功；部分成功时 success / failed 都非空。
+    """
+    results: List[Dict[str, Any]] = []
+    success: List[Dict[str, Any]] = []
+    failed: List[Dict[str, Any]] = []
+
+    with _RENAME_LOCK:
+        for idx, item in enumerate(items or []):
+            if idx:
+                time.sleep(max(0.0, interval_sec))
+            row = dict(item or {})
+            res = rename_campaign(
+                shop_id=shop_id,
+                campaign_id=row.get("campaign_id") or "",
+                name=row.get("name") or "",
+                internal_id=row.get("internal_id") or "",
+            )
+            out = {
+                "campaign_id": str(row.get("campaign_id") or ""),
+                "internal_id": str(row.get("internal_id") or ""),
+                "old_name": str(row.get("old_name") or ""),
+                "new_name": str(row.get("name") or ""),
+                "ok": bool(res.get("ok")),
+                "error": res.get("error") or "",
+            }
+            results.append(out)
+            (success if out["ok"] else failed).append(out)
+
+    return {
+        "ok": not failed,
+        "total": len(results),
+        "success": success,
+        "failed": failed,
+        "results": results,
+    }
+
