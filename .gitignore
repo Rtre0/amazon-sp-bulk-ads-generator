@@ -111,3 +111,10 @@ data/scheduler_config.json
 _*.log
 _*.png
 _zoom*.html
+
+# tools/shot_*.py 生成的验收对照截图（体积大、可随时重跑，不入库）
+tools/ui_shots/
+# 逐帧核对用的中间截图与裁切页
+tools/_inspect/
+tools/_probe/
+
