@@ -54,6 +54,7 @@ from core.translator import noun_matcher
 from core import ad_coverage
 from core import ad_copy as adc
 from core import ad_copy_store as adcs
+from core import cookie_keepalive as ka
 from core import database as db
 from core import paths
 from core import product_category as pcat
@@ -71,7 +72,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.26.0"
+__version__ = "2.27.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -610,6 +611,30 @@ def cookie_status():
         "account_count": len(accounts),
         "accounts": accounts,
     }
+
+
+# ===========================================================================
+# v2.27 登录态巡检（多账号并行保活 + 失效预警）
+# ===========================================================================
+@app.get("/api/cookie/keepalive")
+def cookie_keepalive_status():
+    """巡检状态：开关、间隔、下次时间、每个账号最近一次结果与连续正常时长。"""
+    return ka.status()
+
+
+@app.post("/api/cookie/keepalive/run")
+def cookie_keepalive_run():
+    """立即巡检一轮（并行探测全部账号），并把结果写回账号池。"""
+    return ka.run_once()
+
+
+@app.post("/api/cookie/keepalive/config")
+def cookie_keepalive_config(
+    interval_minutes: Optional[int] = None,
+    enabled: Optional[bool] = None,
+):
+    """改巡检间隔（5~1440 分钟）或开关。"""
+    return ka.configure(interval_minutes=interval_minutes, enabled=enabled)
 
 
 # discover_shops() 要翻活动列表，实测一次 12~14 秒；前端首屏和每次切 Tab
@@ -4117,12 +4142,18 @@ def _on_startup():
     adcs.ensure_schema()
     shop_daily.ensure_table()
     scheduler.start_scheduler()
+    # 登录态巡检：默认每 30 分钟并行探一次全部账号，失效立即标出来
+    try:
+        ka.start()
+    except Exception as exc:  # noqa: BLE001 —— 巡检起不来不能挡住整个服务
+        print(f"  [警告] 登录态巡检启动失败：{exc}")
 
 
 @app.on_event("shutdown")
 def _on_shutdown():
-    """应用关闭时停止调度器。"""
+    """应用关闭时停止调度器与巡检。"""
     scheduler.stop_scheduler()
+    ka.stop()
 
 
 if __name__ == "__main__":
