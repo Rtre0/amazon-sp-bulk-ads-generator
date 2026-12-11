@@ -147,6 +147,28 @@ def _new_account_id(cookies: Dict[str, str]) -> str:
     return "acc_" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:8]
 
 
+def _user_key(username: str) -> str:
+    """账号名的稳定指纹。只存 hash —— 赛狐账号是手机号，不落明文。"""
+    raw = (username or "").strip().lower()
+    if not raw:
+        return ""
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def login_profile_dir(username: str) -> str:
+    """每个赛狐账号一个独立的浏览器 profile 目录。
+
+    以前所有账号共用 ``chrome-login-profile`` 一个目录，导致：登完 A 再登 B
+    时，浏览器里还留着 A 的登录态，代码会「检测到已登录」直接抓 A 的 Cookie，
+    用户看到的症状就是「一次只能登一个账号」。按账号名分目录之后，B 的
+    profile 是空的，会正常走登录流程，A 的登录态也保留在它自己的目录里。
+    """
+    key = _user_key(username)
+    if not key:
+        return LOGIN_PROFILE_DIR
+    return os.path.join(LOGIN_PROFILE_DIR, f"u_{key}")
+
+
 def _empty_store() -> Dict[str, Any]:
     return {"_version": 2, "active": "", "accounts": []}
 
@@ -399,14 +421,21 @@ def upsert_account_cookies(
     label: str = "",
     account_id: str = "",
     merge: bool = True,
+    username: str = "",
 ) -> Dict[str, Any]:
     """把**已解析好的** ``{name: value}`` 写进账号池（新增或更新）。
 
     与 :func:`add_account` 的区别只是跳过文本解析，供「账号密码登录」直接落库。
+
+    匹配顺序：指定 ``account_id`` → 账号名指纹 ``username`` → Cookie 指纹。
+    带上 ``username`` 很关键：同一个赛狐账号重新登录后 ``sf_u`` 会变、Cookie
+    指纹也就变了，只靠指纹会**重复建一个账号**；按账号名认人才能正确更新。
     """
     parsed = dict(cookies or {})
     if not parsed:
         return {}
+
+    ukey = _user_key(username)
 
     with _STORE_LOCK:
         store = _load_store()
@@ -414,6 +443,10 @@ def upsert_account_cookies(
         if account_id:
             target = next(
                 (a for a in store["accounts"] if a.get("id") == account_id), None
+            )
+        if target is None and ukey:
+            target = next(
+                (a for a in store["accounts"] if a.get("user_key") == ukey), None
             )
         if target is None:
             fingerprint = _new_account_id(parsed)
@@ -429,11 +462,14 @@ def upsert_account_cookies(
                 "created_at": _now_iso(),
                 "updated_at": _now_iso(),
                 "last_sync": "",
+                "user_key": ukey,
             }
             store["accounts"].append(target)
         else:
             if (label or "").strip():
                 target["label"] = label.strip()
+            if ukey:
+                target["user_key"] = ukey
 
         merged = dict(target.get("cookies") or {}) if merge else {}
         merged.update(parsed)
@@ -794,19 +830,26 @@ def login_and_capture(
     timeout: int = 300,
     on_stage: Optional[Callable[[str, str], None]] = None,
     should_cancel: Optional[Callable[[], bool]] = None,
+    force_login: bool = False,
 ) -> Dict[str, Any]:
     """打开浏览器完成赛狐登录，成功后自动抓 Cookie 写进账号池。
 
     流程：打开登录页 → 自动填账号密码 → **用户输入图形验证码并点登录** →
     轮询到 ``sf_u`` 即视为登录成功 → 抓 cookie → 写入账号池。
 
+    **每个账号用独立的浏览器 profile**（见 :func:`login_profile_dir`），
+    所以可以依次登录多个账号：登完 A 再登 B 时，B 的 profile 是空的，
+    会正常走登录流程，不会像以前那样「检测到已登录」直接抓回 A 的 Cookie。
+
     Args:
         username / password: 赛狐账号密码。``password`` 为空时尝试用已记住的。
         label: 账号备注名（如「账号B（备用账号）」）。
-        account_id: 指定要更新的账号；为空则按登录态指纹自动判断新增/更新。
+        account_id: 指定要更新的账号；为空则先按账号名、再按 Cookie 指纹匹配。
         timeout: 等待登录的秒数（默认 300，够慢慢输验证码）。
         on_stage: 进度回调 ``(stage, message)``。
         should_cancel: 返回 True 时中止。
+        force_login: 强制重新登录 —— 先清掉该 profile 里的旧 Cookie 再登录。
+            同一个账号 Cookie 过期后重登时用，否则会被旧登录态挡住。
 
     Returns:
         ``{"ok": True, "account": {...}}`` 或 ``{"ok": False, "error": "..."}``
@@ -836,13 +879,15 @@ def login_and_capture(
         }
 
     os.makedirs(LOGIN_PROFILE_DIR, exist_ok=True)
+    profile_dir = login_profile_dir(username)
+    os.makedirs(profile_dir, exist_ok=True)
     cookies: Dict[str, str] = {}
 
     _stage("opening", "正在打开赛狐登录页…")
     try:
         with sync_playwright() as pw:
             ctx = pw.chromium.launch_persistent_context(
-                LOGIN_PROFILE_DIR,
+                profile_dir,
                 channel="chrome",
                 headless=False,
                 args=["--no-first-run", "--no-default-browser-check"],
@@ -850,10 +895,17 @@ def login_and_capture(
             )
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                if force_login:
+                    # 同一个账号重新登录时，profile 里还留着已失效的旧 Cookie，
+                    # 不清掉会「检测到已登录」直接抓旧的，等于白跑一趟。
+                    try:
+                        ctx.clear_cookies()
+                    except Exception:  # noqa: BLE001
+                        pass
                 page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(1500)
 
-                if _sf_cookie_dict(ctx.cookies()).get("sf_u"):
+                if not force_login and _sf_cookie_dict(ctx.cookies()).get("sf_u"):
                     _stage("success", "检测到该浏览器已是登录状态，直接抓取 Cookie")
                 else:
                     _stage("filling", "正在填入账号密码…")
@@ -911,7 +963,8 @@ def login_and_capture(
 
     _stage("saving", "正在写入账号池…")
     info = upsert_account_cookies(
-        cookies, label=label or username, account_id=account_id, merge=True
+        cookies, label=label or username, account_id=account_id, merge=True,
+        username=username,
     )
     if not info:
         return {"ok": False, "error": "写入账号池失败"}
