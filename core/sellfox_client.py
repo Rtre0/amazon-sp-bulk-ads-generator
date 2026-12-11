@@ -226,6 +226,8 @@ def _public_account(acc: Dict[str, Any], active_id: str = "") -> Dict[str, Any]:
         "created_at": acc.get("created_at", ""),
         "updated_at": acc.get("updated_at", ""),
         "last_sync": acc.get("last_sync", ""),
+        # 登录态巡检结果（v2.27）：alive 为 None 表示还没巡过 / 没判出来
+        "keepalive": acc.get("keepalive") or {},
     }
 
 
@@ -605,9 +607,110 @@ def get_cookie_header() -> str:
 
 
 def has_valid_cookies() -> bool:
-    """检查是否有可用的 Cookie（至少包含 ``sf_u``）。"""
+    """检查**本地是否存了** Cookie（至少包含 ``sf_u``）。
+
+    ⚠️ 这不代表赛狐还认这份 Cookie。要判断「真能登录」请用
+    :func:`probe_login`（会真打一次接口）。
+    """
     cookies = load_cookies()
     return bool(cookies) and ("sf_u" in cookies or any("sf" in k for k in cookies))
+
+
+# ---------------------------------------------------------------------------
+# 登录态巡检（v2.27）
+# ---------------------------------------------------------------------------
+# 赛狐 Cookie 约 5 天过期，且服务端**不回传 Set-Cookie**（实测：响应头只有
+# Date），所以「定期访问能否续期」只能靠长期观察。这里提供两个能力：
+#   1. 一个 0.2 秒的轻量探测，用来高频巡检，不会拖慢别的事；
+#   2. 把每次结果记下来，跑几天就能看出服务端到底是固定过期还是滑动过期。
+_PROBE_PATH = "commonMultiShop/getCampaignList"
+
+
+def probe_login(timeout: int = 15) -> Dict[str, Any]:
+    """用**当前上下文账号**的 Cookie 打一次最轻的接口，判断登录态是否真活着。
+
+    实测单次往返 0.13~0.19 秒（``pageSize=1`` 只取一行），适合每半小时巡检。
+
+    返回::
+
+        {"alive": True,  "code": 0,    "msg": "success",  "latency_ms": 187}
+        {"alive": False, "code": 2001, "msg": "验证失败", "latency_ms": 203}
+        {"alive": None,  "code": -1,   "msg": "...",      "latency_ms": 5000}
+
+    ``alive=None`` 表示「没判出来」（网络异常、权限不足等），既不算活也不算死。
+    """
+    if not has_valid_cookies():
+        return {"alive": None, "code": -1, "msg": "本地没有 Cookie", "latency_ms": 0}
+
+    started = time.time()
+    body = {"shopIdList": [], "type": "sp", "pageNo": 1, "pageSize": 1}
+    try:
+        resp = post_json(_PROBE_PATH, body, timeout=timeout, raise_auth=False)
+    except Exception as exc:  # noqa: BLE001 —— 网络/HTTP 错误都算「没判出来」
+        return {
+            "alive": None,
+            "code": -1,
+            "msg": str(exc)[:200],
+            "latency_ms": int((time.time() - started) * 1000),
+        }
+
+    code = resp.get("code")
+    latency = int((time.time() - started) * 1000)
+    if code in AUTH_ERROR_CODES:
+        return {
+            "alive": False,
+            "code": code,
+            "msg": str(resp.get("msg") or "验证失败"),
+            "latency_ms": latency,
+        }
+    if code is None:
+        # 网关回了 HTTP 200 但连 code 都没有，判断不了，别硬判成活或死
+        return {
+            "alive": None,
+            "code": None,
+            "msg": "返回里没有 code，无法判定",
+            "latency_ms": latency,
+        }
+    # 其它业务码（如 360000 无店铺权限、360001 参数错）说明**鉴权是通的**，
+    # 只是这个请求本身没成功 —— 不能判成登录过期。
+    return {
+        "alive": True,
+        "code": code,
+        "msg": str(resp.get("msg") or "success"),
+        "latency_ms": latency,
+    }
+
+
+def update_account_keepalive(account_id: str, data: Dict[str, Any]) -> None:
+    """把一次巡检结果写回账号（``keepalive`` 字段，历史只留最近 60 条）。"""
+    with _STORE_LOCK:
+        store = _load_store()
+        for a in store["accounts"]:
+            if a.get("id") == account_id:
+                prev = a.get("keepalive") or {}
+                history = list(prev.get("history") or [])
+                history.append({
+                    "at": data.get("at") or _now_iso(),
+                    "alive": data.get("alive"),
+                    "code": data.get("code"),
+                })
+                a["keepalive"] = {
+                    "last_at": data.get("at") or _now_iso(),
+                    "alive": data.get("alive"),
+                    "code": data.get("code"),
+                    "msg": data.get("msg") or "",
+                    "latency_ms": data.get("latency_ms") or 0,
+                    # 连续成功次数是「服务端是否滑动过期」最直接的证据：
+                    # 若一直涨到超过 5 天，说明定期访问确实能续命。
+                    "ok_streak": (prev.get("ok_streak") or 0) + 1 if data.get("alive") else 0,
+                    "first_ok_at": (
+                        prev.get("first_ok_at")
+                        or (data.get("at") if data.get("alive") else "")
+                    ),
+                    "history": history[-60:],
+                }
+                _save_store(store)
+                return
 
 
 # ---------------------------------------------------------------------------
@@ -858,10 +961,15 @@ def post_json(
     body: Dict[str, Any],
     base: str = GW_CPC,
     timeout: int = 60,
+    raise_auth: bool = True,
 ) -> Dict[str, Any]:
     """POST JSON 请求（用于 CPC 网关下的所有广告接口）。
 
     自动处理 ``isinstance(d.get("data"), str)`` 的二次 JSON 反序列化。
+
+    ``raise_auth=False`` 时不把登录失效当异常抛出，而是原样返回 ``code``，
+    供登录态巡检（:func:`probe_login`）自己判断——它需要区分「过期」和
+    「网络/权限问题」，不能一律抛错。
     """
     url = path if path.startswith("http") else base + "/" + path.lstrip("/")
     data = json.dumps(body).encode("utf-8")
@@ -893,7 +1001,8 @@ def post_json(
         except (json.JSONDecodeError, TypeError):
             pass
 
-    _raise_if_auth_failed(result, path)
+    if raise_auth:
+        _raise_if_auth_failed(result, path)
     return result
 
 
