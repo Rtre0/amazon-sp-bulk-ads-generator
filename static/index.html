@@ -3506,6 +3506,11 @@
               <input type="checkbox" v-model="loginRemember" class="accent-emerald-600">
               记住密码（存在项目外的 config 目录，不进 Git）
             </label>
+            <label class="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer select-none"
+                   title="同一个账号的 Cookie 过期后重新登录时勾上，会先清掉这个账号浏览器里的旧登录态">
+              <input type="checkbox" v-model="loginForce" class="accent-emerald-600">
+              强制重新登录（清掉旧登录态）
+            </label>
             <button v-if="loginTask.running" @click="cancelAccountLogin"
                     class="px-2.5 py-1 bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] rounded font-medium transition-colors">
               取消
@@ -5223,6 +5228,8 @@
         const loginUsername = ref('');
         const loginPassword = ref('');
         const loginRemember = ref(true);
+        // 同一个账号重登时勾上：清掉该账号 profile 里的旧 Cookie，否则会被旧登录态挡住
+        const loginForce = ref(false);
         const savedCredentials = ref([]);
         const loginTask = ref({
           running: false, stage: '', message: '', account: null,
@@ -5310,6 +5317,7 @@
                 password: loginPassword.value,
                 label: loginLabel.value.trim(),
                 remember: loginRemember.value,
+                force_login: loginForce.value,
                 timeout: 300
               })
             });
@@ -9759,7 +9767,7 @@
           loadKeepalive, runKeepalive, setKeepaliveConfig,
           /* 多赛狐账号 */
           accounts, showAddAccount, newAccountLabel, newAccountCookie, newAccountMerge,
-          showLoginPanel, loginLabel, loginUsername, loginPassword, loginRemember,
+          showLoginPanel, loginLabel, loginUsername, loginPassword, loginRemember, loginForce,
           savedCredentials, loginTask, loginPasswordPlaceholder, loginHasSavedPassword,
           toggleLoginPanel, startAccountLogin, cancelAccountLogin,
           addingAccount, addAccountMsg, addAccountOk, probingAccount,

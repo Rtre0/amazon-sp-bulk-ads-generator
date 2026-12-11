@@ -72,7 +72,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.27.0"
+__version__ = "2.27.1"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -184,9 +184,10 @@ class AccountLoginRequest(BaseModel):
     username: str = ""
     password: str = ""
     label: str = ""
-    account_id: str = ""      # 指定更新已有账号；空 = 按登录态指纹自动判断
+    account_id: str = ""      # 指定更新已有账号；空 = 按账号名 / Cookie 指纹匹配
     remember: bool = True     # 记住账号密码（存 SELLFOX_HOME/config，不进 Git）
     timeout: int = 300        # 等待人工完成验证码的秒数
+    force_login: bool = False  # 强制重登：先清掉该账号 profile 里的旧 Cookie
 
 
 class ShopRegisterRequest(BaseModel):
@@ -853,6 +854,7 @@ def _run_account_login(req: "AccountLoginRequest") -> None:
             timeout=req.timeout,
             on_stage=on_stage,
             should_cancel=lambda: bool(_LOGIN.get("cancel")),
+            force_login=req.force_login,
         )
         if not res.get("ok"):
             _LOGIN["error"] = res.get("error") or "登录失败"
