@@ -21,13 +21,16 @@
       </div>
 
       <div class="flex items-center gap-2 flex-wrap">
-        <!-- Cookie 状态：图标 + 文字双通道，不靠颜色单独传达 -->
+        <!-- Cookie 状态：图标 + 文字双通道，不靠颜色单独传达。
+             v2.27 起以「巡检结果」为准 —— 本地有 sf_u 不代表赛狐还认，
+             否则会出现「徽章是绿的、数据其实是 0」的矛盾。 -->
         <button @click="activeTab = 'sync'"
                 :class="['flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-xs font-medium transition-colors',
-                         cookieStatus.valid ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
-                                            : 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100']"
+                         cookieHealth === 'ok'
+                           ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                           : 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100']"
                 title="点击前往「同步与 Cookie 设置」">
-          <svg v-if="cookieStatus.valid" width="12" height="12" viewBox="0 0 13 13" fill="none"
+          <svg v-if="cookieHealth === 'ok'" width="12" height="12" viewBox="0 0 13 13" fill="none"
                stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <circle cx="6.5" cy="6.5" r="4.9"></circle><path d="M4.2 6.7l1.7 1.7 3-3.4"></path>
           </svg>
@@ -35,9 +38,11 @@
                stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <circle cx="6.5" cy="6.5" r="4.9"></circle><path d="M6.5 3.9v3.2M6.5 9.1v.1"></path>
           </svg>
-          {{ cookieStatus.valid
-              ? `Cookie 有效 (${cookieStatus.cookie_count})${cookieStatus.account_count > 1 ? ' · ' + cookieStatus.account_count + ' 账号' : ''}`
-              : 'Cookie 未配置' }}
+          {{ cookieHealth === 'expired'
+              ? `${kaStatus.expired_count} 个账号登录态失效`
+              : (cookieHealth === 'ok'
+                  ? `Cookie 有效 (${cookieStatus.cookie_count})${cookieStatus.account_count > 1 ? ' · ' + cookieStatus.account_count + ' 账号' : ''}`
+                  : 'Cookie 未配置') }}
         </button>
 
         <!-- 本地纯净名词词库：条目数 / 一键导入 / 管理 -->
@@ -129,6 +134,21 @@
         </button>
       </div>
     </nav>
+
+    <!-- 登录态失效横幅（v2.27）：Cookie 过期后接口仍返回 HTTP 200，数据会变成
+         「看着正常的 0」，这里提前把人拦住，避免拿假数据做决策。 -->
+    <div v-if="kaStatus.expired_count > 0" class="ka-banner">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+        <path d="M8 2.4L14.2 13H1.8L8 2.4z"></path>
+        <path d="M8 6.4v3"></path>
+        <circle cx="8" cy="11.2" r=".7" fill="currentColor" stroke="none"></circle>
+      </svg>
+      <div class="ka-banner-body">
+        <span class="ka-banner-title">{{ kaStatus.expired_count }} 个赛狐账号登录态已失效</span>
+        <span class="ka-banner-sub">{{ kaExpiredLabels }} 的数据现在会显示成 0，别当成真的没单</span>
+      </div>
+      <button type="button" class="ka-banner-btn" @click="switchTab('sync')">去重新登录</button>
+    </div>
 
     <!-- ========================================================= -->
     <!-- ================= TAB 1：自动广告工作台 ================= -->
@@ -3538,10 +3558,9 @@
               <span v-else class="shrink-0 text-[10px] font-mono text-slate-400">{{ a.id }}</span>
             </div>
 
+            <!-- v2.27：这里只放中性信息。「登录态是否有效」交给下面那行巡检结果，
+                 否则会出现「✓ 登录态有效」和「✗ 登录态已失效」并排的矛盾。 -->
             <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] mb-2">
-              <span :class="a.valid ? 'text-emerald-600 font-semibold' : 'text-rose-600 font-semibold'">
-                {{ a.valid ? '✓ 登录态有效' : '✗ 已失效' }}
-              </span>
               <span class="text-slate-500">Cookie {{ a.cookie_count }} 条</span>
               <span class="text-slate-500">店铺 {{ a.shop_count }}</span>
             </div>
@@ -3555,6 +3574,23 @@
 
             <div v-if="a.last_sync" class="text-[10px] text-slate-400 mb-2">
               最后同步 {{ a.last_sync.replace('T', ' ') }}
+            </div>
+
+            <!-- 巡检结果（v2.27）：绿=服务端确认还认，红=真的过期了 -->
+            <div :class="['text-[10px] mb-2 flex items-center gap-1.5 flex-wrap',
+                          (a.keepalive && a.keepalive.alive === false) ? 'ka-flag-bad'
+                            : ((a.keepalive && a.keepalive.alive) ? 'ka-flag-ok' : 'ka-flag-dim')]">
+              <template v-if="a.keepalive && a.keepalive.last_at">
+                <span class="font-semibold">
+                  {{ a.keepalive.alive === false ? '✗ 登录态已失效' : (a.keepalive.alive ? '✓ 巡检正常' : '· 巡检未判定') }}
+                </span>
+                <span class="ka-flag-dim">{{ kaAgo(a.keepalive.last_at) }}</span>
+                <span v-if="a.keepalive.alive && a.keepalive.ok_streak > 1" class="ka-flag-dim">
+                  连续 {{ a.keepalive.ok_streak }} 次
+                </span>
+                <span v-if="a.keepalive.latency_ms" class="ka-flag-dim">{{ a.keepalive.latency_ms }}ms</span>
+              </template>
+              <span v-else class="font-semibold">· 还没巡检</span>
             </div>
 
             <div class="flex flex-wrap gap-1.5">
@@ -3580,6 +3616,52 @@
         <p v-else class="text-xs text-slate-400 py-3 text-center">
           还没有账号 — 点右上角「＋ 添加账号」，把第一个赛狐账号的 Cookie 粘进来
         </p>
+
+        <!-- 登录态巡检（v2.27）：多账号并行探测，失效立刻标红 -->
+        <div class="mt-4 pt-4 border-t border-slate-100">
+          <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-semibold text-slate-700">登录态巡检</span>
+              <span :class="['text-[10px] px-1.5 py-0.5 rounded font-semibold border',
+                             kaStatus.enabled
+                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                               : 'bg-slate-100 text-slate-500 border-slate-200']">
+                {{ kaStatus.enabled ? '已开启' : '已暂停' }}
+              </span>
+              <span class="text-[11px] text-slate-500">
+                每 {{ kaStatus.interval_minutes }} 分钟并行探一次，Cookie 失效立刻标红
+              </span>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <select :value="kaStatus.interval_minutes"
+                      @change="setKeepaliveConfig({ interval_minutes: $event.target.value })"
+                      class="border border-slate-300 rounded px-2 py-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option :value="15">15 分钟</option>
+                <option :value="30">30 分钟</option>
+                <option :value="60">1 小时</option>
+                <option :value="180">3 小时</option>
+              </select>
+              <button type="button"
+                      @click="setKeepaliveConfig({ enabled: !kaStatus.enabled })"
+                      class="px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-medium rounded transition-colors">
+                {{ kaStatus.enabled ? '暂停' : '开启' }}
+              </button>
+              <button type="button" @click="runKeepalive" :disabled="kaRunning"
+                      class="px-3 py-1 bg-white border border-slate-300 hover:border-emerald-400 hover:text-emerald-600 disabled:opacity-50 text-slate-600 text-[11px] font-medium rounded transition-colors">
+                {{ kaRunning ? '巡检中…' : '立即巡检' }}
+              </button>
+            </div>
+          </div>
+          <div v-if="kaStatus.last_run" class="text-[10px] text-slate-400">
+            上次巡检 {{ (kaStatus.last_run || '').replace('T', ' ') }}
+            <span v-if="kaStatus.next_run"> · 下次 {{ (kaStatus.next_run || '').replace('T', ' ') }}</span>
+          </div>
+          <div v-if="kaMsg"
+               :class="['mt-2 text-[11px] font-medium',
+                        kaStatus.expired_count > 0 ? 'text-rose-600' : 'text-emerald-700']">
+            {{ kaMsg }}
+          </div>
+        </div>
 
         <!-- 全量同步 -->
         <div class="mt-4 pt-4 border-t border-slate-100">
@@ -3654,8 +3736,10 @@
         <h2 class="text-sm font-bold text-slate-800 mb-3.5 border-b border-slate-100 pb-2.5 flex items-center justify-between">
           <span>赛狐登录态（Cookie）</span>
           <span :class="['text-xs font-semibold px-2.5 py-1 rounded-full',
-                         cookieStatus.valid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700']">
-            {{ cookieStatus.valid ? `✓ 有效 · ${cookieStatus.cookie_count} 条` : '✗ 未配置 / 已过期' }}
+                         cookieHealth === 'ok' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700']">
+            {{ cookieHealth === 'ok'
+                ? `✓ 有效 · ${cookieStatus.cookie_count} 条`
+                : (cookieHealth === 'expired' ? `✗ ${kaStatus.expired_count} 个账号已失效` : '✗ 未配置 / 已过期') }}
           </span>
         </h2>
 
@@ -5483,6 +5567,75 @@
               account_count: d.account_count || 0
             };
             if (d.accounts) accounts.value = d.accounts;
+          } catch (e) { /* 静默 */ }
+        };
+
+        /* ============ 登录态巡检（v2.27） ============
+           赛狐 Cookie 约 5 天过期且服务端不续期，这里靠定时并行探测把
+           「静默失效」变成「立刻可见」：失效的账号在顶部横幅和卡片上标红。 */
+        const kaStatus = ref({
+          enabled: false, interval_minutes: 30, last_run: '', next_run: '',
+          expired_count: 0, expired: [], accounts: []
+        });
+        const kaRunning = ref(false);
+        const kaMsg = ref('');
+
+        const kaExpiredLabels = computed(() => {
+          const names = (kaStatus.value.expired || []).map(a => a.label).filter(Boolean);
+          return names.length ? names.join('、') : '有账号';
+        });
+
+        // 顶部徽章的唯一判据：巡检说失效就是失效，本地有 Cookie 不算数
+        const cookieHealth = computed(() => {
+          if (kaStatus.value.expired_count > 0) return 'expired';
+          return cookieStatus.value.valid ? 'ok' : 'none';
+        });
+
+        // 把 ISO 时间说成「3 分钟前」，比一串时间戳好读
+        const kaAgo = (iso) => {
+          if (!iso) return '';
+          const t = new Date(iso).getTime();
+          if (!t) return '';
+          const mins = Math.floor((Date.now() - t) / 60000);
+          if (mins < 1) return '刚刚';
+          if (mins < 60) return mins + ' 分钟前';
+          const hours = Math.floor(mins / 60);
+          if (hours < 24) return hours + ' 小时前';
+          return Math.floor(hours / 24) + ' 天前';
+        };
+
+        const loadKeepalive = async () => {
+          try {
+            const res = await fetch('/api/cookie/keepalive');
+            if (!res.ok) return;
+            kaStatus.value = await res.json();
+          } catch (e) { /* 静默 */ }
+        };
+
+        const runKeepalive = async () => {
+          kaRunning.value = true;
+          kaMsg.value = '';
+          try {
+            const res = await fetch('/api/cookie/keepalive/run', { method: 'POST' });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) { kaMsg.value = d.detail || '巡检失败'; return; }
+            kaMsg.value = d.expired
+              ? `巡检完成：${d.expired} 个账号登录态已失效，请重新登录`
+              : `巡检完成：${d.alive}/${d.total} 个账号正常（用时 ${d.elapsed_ms} 毫秒）`;
+            await Promise.all([loadKeepalive(), checkCookie()]);
+          } catch (e) {
+            kaMsg.value = '巡检失败：' + (e.message || '网络异常');
+          } finally {
+            kaRunning.value = false;
+          }
+        };
+
+        const setKeepaliveConfig = async (payload) => {
+          try {
+            const qs = new URLSearchParams();
+            Object.entries(payload).forEach(([k, v]) => qs.set(k, String(v)));
+            const res = await fetch('/api/cookie/keepalive/config?' + qs.toString(), { method: 'POST' });
+            if (res.ok) kaStatus.value = await res.json();
           } catch (e) { /* 静默 */ }
         };
 
@@ -9443,6 +9596,7 @@
           if (tab === 'sync') {
             await loadSchedStatus(true);
             await loadDbShops();
+            await loadKeepalive();
           }
         };
 
@@ -9454,11 +9608,15 @@
         loadCategories();    // 品类库（按品类批量投放）
         loadSchedStatus(true);
         checkShopAccess();   // 异步检测当前 Cookie 账号，不阻塞页面
+        loadKeepalive();     // 登录态巡检结果（顶部横幅据此决定要不要报警）
 
         // 定时刷新调度状态（仅同步页可见时）
         setInterval(() => {
           if (activeTab.value === 'sync') loadSchedStatus(true);
         }, 4000);
+
+        // 巡检结果每分钟刷新一次：后台每 30 分钟探一次，这里只负责让横幅及时亮
+        setInterval(() => { loadKeepalive(); }, 60000);
 
         /* ================================================================
            筛选联动：过滤条件一变，就把旧勾选清掉
@@ -9596,6 +9754,9 @@
           /* Cookie */
           cookieStatus, cookieStr, cookieMerge, savingCookie, cookieMsg, cookieOk, grabbing, grabMsg, grabOk,
           checkCookie, updateCookie, grabCookie,
+          /* 登录态巡检（v2.27） */
+          kaStatus, kaRunning, kaMsg, kaExpiredLabels, kaAgo, cookieHealth,
+          loadKeepalive, runKeepalive, setKeepaliveConfig,
           /* 多赛狐账号 */
           accounts, showAddAccount, newAccountLabel, newAccountCookie, newAccountMerge,
           showLoginPanel, loginLabel, loginUsername, loginPassword, loginRemember,

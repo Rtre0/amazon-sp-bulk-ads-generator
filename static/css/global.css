@@ -796,3 +796,77 @@ header .bg-slate-100 {
 .board-col-resizer:active::after {
   background: var(--accent);
 }
+
+/* ==========================================================================
+   登录态巡检（v2.27）
+   ==========================================================================
+   Cookie 过期后赛狐接口仍返回 HTTP 200 + code=2001，数据会变成「看着正常
+   的 0」。顶部横幅的作用是把人拦在假数据前面，所以用警示色而非错误色 ——
+   它是「提醒你处理」，不是「已经出错了」。
+   ========================================================================== */
+.ka-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.ka-banner > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.ka-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.ka-banner-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.ka-banner-sub {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--label-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ka-banner-btn {
+  flex: none;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  background: var(--surface-content);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+.ka-banner-btn:hover {
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface-content));
+  border-color: var(--warning);
+}
+.ka-banner-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* 账号卡片上的巡检标记：文字 + 颜色双通道，不只靠颜色区分 */
+.ka-flag-ok { color: var(--positive); }
+.ka-flag-bad { color: var(--negative); }
+.ka-flag-dim { color: var(--label-tertiary); }
+
+@media (max-width: 640px) {
+  .ka-banner { flex-wrap: wrap; }
+  .ka-banner-sub { white-space: normal; }
+}
