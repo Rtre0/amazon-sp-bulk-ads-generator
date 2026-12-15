@@ -54,6 +54,7 @@ from core.translator import noun_matcher
 from core import ad_coverage
 from core import ad_copy as adc
 from core import ad_copy_store as adcs
+from core import category_ads as cat_ads
 from core import cookie_keepalive as ka
 from core import database as db
 from core import paths
@@ -72,7 +73,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.27.1"
+__version__ = "2.28.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -295,6 +296,60 @@ class AdCopyAutoAdRequest(BaseModel):
     portfolio_id: str = ""
     include_targeting: bool = True
     include_placement: bool = True
+
+
+class CategoryAdsSalesSyncRequest(BaseModel):
+    """出单驱动 · 手动类目投放：手动更新出单数据。"""
+
+    shop_id: str
+    start: str = ""
+    end: str = ""
+
+
+class CategoryAdsSuggestRequest(BaseModel):
+    """批量拉建议类目（每个父体挑代表 ASIN 请求赛狐）。"""
+
+    shop_id: str
+    parent_skus: List[str] = []
+    start: str = ""
+    end: str = ""
+
+
+class CategoryAdsSearchRequest(BaseModel):
+    """手动搜索类目（赛狐「分类 → 搜索」）。"""
+
+    shop_id: str
+    keyword: str = ""
+    page_no: int = 1
+    page_size: int = 20
+
+
+class CategoryAdsCreateRequest(BaseModel):
+    """接口直接创建手动类目活动（1 类目 = 1 独立活动）。
+
+    前端逐条提交以实时展示进度；``refresh_index=True`` 时强制重拉
+    店铺活动列表做防重校验（第一批传 True，后续批次读内存索引）。
+    """
+
+    shop_id: str
+    items: List[Dict[str, Any]] = []
+    portfolio_id: str = ""
+    strategy: str = "manual"
+    refresh_index: bool = False
+
+
+class CategoryAdsExportRequest(BaseModel):
+    """导出类目投放 Bulk Excel。"""
+
+    campaigns: List[Dict[str, Any]] = []
+    settings: Dict[str, Any] = {}
+
+
+class CategoryAdsRefreshAdsRequest(BaseModel):
+    """强制刷新店铺广告状态 + 活动名索引。"""
+
+    shop_id: str
+    refresh: bool = True
 
 
 # ===========================================================================
@@ -4125,6 +4180,217 @@ def fin_v2_export_settlements(start: str = "", end: str = "",
         headers={"Content-Disposition": f'attachment; filename="settlement_{start}_{end}.csv"'},
     )
 
+
+
+# ===========================================================================
+# v2.28 出单驱动 · 手动类目投放
+# ===========================================================================
+def _cat_period(start: str = "", end: str = "") -> tuple:
+    """缺省统计区间：近 30 天（含今天）。"""
+    s = str(start or "").strip()
+    e = str(end or "").strip()
+    if not e:
+        e = datetime.date.today().isoformat()
+    if not s:
+        try:
+            d = datetime.date.fromisoformat(e)
+        except ValueError:
+            d = datetime.date.today()
+            e = d.isoformat()
+        s = (d - datetime.timedelta(days=29)).isoformat()
+    return s, e
+
+
+def _cat_cached_coverage(shop_id: str):
+    """只读本地缓存（内存 + 磁盘快照），绝不主动打赛狐。"""
+    now = time.time()
+    with _AD_COVERAGE_LOCK:
+        cached = _AD_COVERAGE_CACHE.get(shop_id)
+    if cached and now - cached["ts"] < _AD_COVERAGE_TTL:
+        data = cached.get("data") or {}
+        if data.get("ok"):
+            return data.get("coverage") or {}, True
+    disk = _cov_disk_get(shop_id)
+    if disk and disk.get("ok"):
+        with _AD_COVERAGE_LOCK:
+            _AD_COVERAGE_CACHE[shop_id] = {"ts": now, "data": disk}
+        return disk.get("coverage") or {}, True
+    return None, False
+
+
+@app.get("/api/category-ads/overview")
+def category_ads_overview(
+    shop_id: str,
+    start: str = "",
+    end: str = "",
+    with_ads: int = 0,
+    refresh: int = 0,
+):
+    """出单类目投放主表数据（默认只读本地，不拉赛狐）。
+
+    - 出单量读本地 ``category_sales_cache``（没有缓存时 qty=None → 前端显示「—」）
+    - ``with_ads=0``：广告状态 / 活动索引只读缓存，进页面秒开
+    - ``with_ads=1``：补齐广告状态与「已投放类目」索引（走 10 分钟缓存，
+      没有缓存才打赛狐；``refresh=1`` 强制重拉）
+    """
+    start, end = _cat_period(start, end)
+    shop = db.get_shop(shop_id) or {}
+    if not shop:
+        return {
+            "ok": False,
+            "shop_id": shop_id,
+            "range": {"start": start, "end": end},
+            "error": f"本地库没有店铺 {shop_id}，请先同步商品",
+            "cache": {"exists": False},
+            "rows": [],
+            "total": 0,
+            "ads": {"with_ads": False, "coverage_ready": False,
+                    "campaign_index_ready": False, "campaign_count": 0, "error": ""},
+        }
+
+    cov = None
+    cov_error = ""
+    if with_ads:
+        payload, _cached = _load_coverage(shop_id, days=60, refresh=bool(refresh))
+        if payload.get("ok"):
+            cov = payload.get("coverage") or {}
+        else:
+            cov_error = payload.get("error") or "广告状态读取失败"
+    else:
+        cov, _has_cov = _cat_cached_coverage(shop_id)
+
+    idx = cat_ads.get_campaign_index(
+        shop_id,
+        refresh=bool(refresh and with_ads),
+        cached_only=not bool(with_ads),
+    )
+    if with_ads and not idx.get("ok") and idx.get("error"):
+        cov_error = cov_error or idx["error"]
+
+    data = cat_ads.build_overview_rows(
+        shop_id,
+        start,
+        end,
+        coverage=cov,
+        manual_by_parent=idx.get("manual_by_parent") or {},
+        manual_enabled_counts=idx.get("manual_enabled_counts") or {},
+    )
+    if not data.get("rows") and not db.get_products_by_shop(shop_id):
+        data["error"] = "本地库暂无该店铺商品，请先到「同步与设置」同步商品"
+    data["ads"] = {
+        "with_ads": bool(with_ads),
+        "coverage_ready": cov is not None,
+        "campaign_index_ready": bool(idx.get("ok")),
+        "campaign_count": int(idx.get("count") or 0),
+        "campaign_names": idx.get("names") or [],
+        "error": cov_error,
+    }
+    return data
+
+
+@app.post("/api/category-ads/sync-sales")
+def category_ads_sync_sales(req: CategoryAdsSalesSyncRequest):
+    """手动更新出单数据（按店铺 + 区间写入本地持久化缓存）。"""
+    try:
+        return cat_ads.sync_sales(req.shop_id, req.start, req.end)
+    except cat_ads.ShopAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"更新出单数据失败：{exc}")
+
+
+@app.post("/api/category-ads/suggest")
+def category_ads_suggest(req: CategoryAdsSuggestRequest):
+    """批量拉取建议类目（代表子体 ASIN 优先出单最高 / 在售）。"""
+    try:
+        return cat_ads.fetch_suggestions(
+            req.shop_id, req.parent_skus, req.start, req.end
+        )
+    except cat_ads.ShopAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"拉取建议类目失败：{exc}")
+
+
+@app.post("/api/category-ads/search-category")
+def category_ads_search_category(req: CategoryAdsSearchRequest):
+    """手动搜索类目（补充建议列表里没有的类目）。"""
+    try:
+        return cat_ads.search_categories(
+            req.shop_id, req.keyword, page_no=req.page_no, page_size=req.page_size
+        )
+    except cat_ads.ShopAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"搜索类目失败：{exc}")
+
+
+@app.post("/api/category-ads/create")
+def category_ads_create(req: CategoryAdsCreateRequest):
+    """接口直接创建手动类目活动（1 类目 = 1 独立活动）。
+
+    前端按条提交，每返回一条就能刷新进度；冲突项（同名 / 已投放同类目 /
+    缺参数）直接判失败不调用赛狐。
+    """
+    if not req.items:
+        raise HTTPException(status_code=400, detail="没有要创建的活动")
+    try:
+        return cat_ads.create_campaigns(
+            req.shop_id,
+            req.items,
+            portfolio_id=req.portfolio_id,
+            strategy=req.strategy or "manual",
+            refresh_index=bool(req.refresh_index),
+        )
+    except cat_ads.ShopAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"创建类目活动失败：{exc}")
+
+
+@app.post("/api/category-ads/export-bulk")
+def category_ads_export_bulk(req: CategoryAdsExportRequest):
+    """导出类目投放 Bulk Excel（复用 generate_manual_keyword_bulk 的类目行）。"""
+    if not req.campaigns:
+        raise HTTPException(status_code=400, detail="没有可导出的类目活动")
+    try:
+        buffer = generate_manual_keyword_bulk(req.campaigns, req.settings or {})
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"生成 Bulk 失败：{exc}")
+    return StreamingResponse(
+        buffer,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": "attachment; filename=amazon_bulk_ads_manual_category.xlsx"
+        },
+    )
+
+
+@app.post("/api/category-ads/refresh-ads")
+def category_ads_refresh_ads(req: CategoryAdsRefreshAdsRequest):
+    """强制刷新广告状态 + 活动名索引（「刷新广告状态」按钮用）。"""
+    shop = db.get_shop(req.shop_id) or {}
+    if not shop:
+        raise HTTPException(status_code=404, detail=f"本地库没有店铺 {req.shop_id}")
+    cat_ads.clear_campaign_cache(req.shop_id)
+    with _AD_COVERAGE_LOCK:
+        _AD_COVERAGE_CACHE.pop(req.shop_id, None)
+    payload, _cached = _load_coverage(req.shop_id, days=60, refresh=bool(req.refresh))
+    idx = cat_ads.get_campaign_index(req.shop_id, refresh=bool(req.refresh))
+    return {
+        "ok": True,
+        "shop_id": req.shop_id,
+        "coverage_ok": bool(payload.get("ok")),
+        "coverage_error": payload.get("error") or "",
+        "campaign_ok": bool(idx.get("ok")),
+        "campaign_count": int(idx.get("count") or 0),
+        "campaign_names": idx.get("names") or [],
+        "campaign_error": idx.get("error") or "",
+        "manual_by_parent": idx.get("manual_by_parent") or {},
+        "manual_enabled_counts": idx.get("manual_enabled_counts") or {},
+    }
 
 
 # ===========================================================================

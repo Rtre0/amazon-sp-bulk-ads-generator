@@ -111,6 +111,13 @@
           </svg>
           出单复制广告
         </button>
+        <button @click="switchTab('catAds')" :class="['seg-item', { 'is-active': activeTab === 'catAds' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M2.2 3.4h8.6M2.2 6.5h5.2M2.2 9.6h8.6"></path>
+            <circle cx="10.4" cy="6.5" r="1.2" fill="currentColor" stroke="none"></circle>
+          </svg>
+          出单类目投放
+        </button>
         <button @click="switchTab('daily')" :class="['seg-item', { 'is-active': activeTab === 'daily' }]">
           <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <path d="M2.8 10.4V6.6M6.5 10.4V3.2M10.2 10.4V8.2"></path>
@@ -889,6 +896,439 @@
              : (!rnSelectedPortfolios.length ? '勾选广告组合后点「生成预览」'
                : '点「生成预览」开始计算')) }}
       </section>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ================= TAB：出单驱动 · 手动类目投放 (v2.28) ==== -->
+    <!-- ========================================================= -->
+    <div v-show="activeTab === 'catAds'" class="space-y-3" id="cat-ads-page">
+
+      <!-- 店铺 + 出单数据区间 -->
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="text-xs font-bold text-slate-700 whitespace-nowrap">出单数据源</span>
+          <select v-model="caShopId" @change="caOnShopChange"
+                  class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white min-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">— 选择店铺 —</option>
+            <option v-for="s in sortedDbShops" :key="'cas' + s.shop_id" :value="String(s.shop_id)">
+              {{ displayNameOfDbShop(s) }}（{{ s.shop_id }}）
+            </option>
+          </select>
+
+          <div class="seg-track flex-wrap">
+            <button v-for="n in [7, 14, 30, 60, 90]" :key="'cad' + n"
+                    @click="caSetPreset(n)"
+                    :class="['seg-item', { 'is-active': caDays === n }]">
+              {{ n }}天
+            </button>
+          </div>
+          <input type="date" v-model="caStart" @change="caApplyCustomRange"
+                 class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                 title="统计开始日期">
+          <span class="text-xs text-slate-400">~</span>
+          <input type="date" v-model="caEnd" @change="caApplyCustomRange"
+                 class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                 title="统计结束日期">
+
+          <button @click="caSyncSales" :disabled="caSyncing || !caShopId"
+                  class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm transition-colors"
+                  title="调用赛狐拉取所选区间的出单数据并写入本地缓存；平时进页面只读本地，不会自动拉取">
+            {{ caSyncing ? '更新中…' : '手动更新出单数据' }}
+          </button>
+          <button @click="caRefreshAds" :disabled="caRefreshingAds || !caShopId"
+                  class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg transition-colors"
+                  title="重新读取店铺广告状态与现有活动名（防重校验用）">
+            {{ caRefreshingAds ? '读取中…' : '刷新广告状态' }}
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-[11px] leading-5">
+          <span v-if="caCache.exists"
+                class="px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold">
+            本地出单数据
+          </span>
+          <span v-else
+                class="px-2 py-0.5 rounded-md border bg-amber-50 text-amber-700 border-amber-200 font-semibold">
+            本地暂无出单数据
+          </span>
+          <span v-if="caCache.exists" class="text-slate-500">
+            上次更新 {{ caCache.updated_at || '—' }} · 统计区间 {{ caRange.start }} ~ {{ caRange.end }}
+          </span>
+          <span v-else class="text-slate-500">
+            当前区间 {{ caRange.start }} ~ {{ caRange.end }} · 出单数量显示「—」，点「手动更新出单数据」后才有数
+          </span>
+          <span v-if="caCache.exists && caCache.summary" class="text-slate-400">
+            · 有出单记录父体 {{ caCache.summary.total || 0 }} 个 · 销售额 {{ fmt(caCache.summary.total_sales || 0) }}
+          </span>
+          <span v-if="caAds.coverage_ready" class="text-slate-400">· 广告状态已读取</span>
+          <span v-else class="text-slate-400">· 广告状态未读取</span>
+          <span v-if="caCache.latest && (!caCache.exists || caCache.latest.start !== caRange.start || caCache.latest.end !== caRange.end)"
+                class="text-amber-600">
+            · 最近一次缓存是 {{ caCache.latest.start }} ~ {{ caCache.latest.end }}（{{ caCache.latest.updated_at }}）
+          </span>
+        </div>
+        <p v-if="caError" class="text-xs text-rose-600 leading-5">{{ caError }}</p>
+        <p v-else-if="caMsg" class="text-xs text-slate-500 leading-5">{{ caMsg }}</p>
+        <p v-if="caCookieMismatch"
+           class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-[11px] text-rose-700 leading-5">
+          当前 Cookie 账号<strong>不包含「{{ caCookieMismatch }}」</strong>，更新出单数据、拉建议类目与创建活动都会失败。
+          请到「同步与设置」切到对应账号。
+        </p>
+      </section>
+
+      <!-- 筛选 + 全局默认参数 -->
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <input v-model="caKeyword" type="search" placeholder="搜索父 SKU / 清洗后品名"
+                 class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white w-[220px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <label class="flex items-center gap-1 text-[11px] text-slate-600">
+            出单量 ≥
+            <input v-model.number="caMinQty" type="number" min="0" step="1"
+                   class="w-16 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                   title="只显示区间出单量不低于该值的父体">
+          </label>
+          <label class="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer select-none">
+            <input type="checkbox" v-model="caOnlyPositive" class="accent-blue-600"> 仅看出单 &gt; 0
+          </label>
+          <select v-model="caManualFilter"
+                  class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  title="按是否已开手动类目活动筛选">
+            <option value="">是否已开手动类目：全部</option>
+            <option value="none">未开手动类目</option>
+            <option value="opened">已开手动类目</option>
+          </select>
+          <select v-model="caSortMode"
+                  class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="qty_desc">出单量降序</option>
+            <option value="qty_asc">出单量升序</option>
+            <option value="default">默认顺序</option>
+          </select>
+          <span class="text-[11px] text-slate-400 ml-auto">显示 {{ caFilteredRows.length }} / {{ caRows.length }} 个父体</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+          <span class="text-xs font-semibold text-slate-700 whitespace-nowrap">全局默认参数</span>
+          <label class="flex items-center gap-1 text-[11px] text-slate-600">
+            默认日预算 ¥
+            <input v-model.number="caDefaultBudget" @input="caApplyGlobalDefaults" type="number" min="1" step="1"
+                   class="w-20 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </label>
+          <label class="flex items-center gap-1 text-[11px] text-slate-600">
+            默认类目竞价 ¥
+            <input v-model.number="caDefaultBid" @input="caApplyGlobalDefaults" type="number" min="1" step="1"
+                   class="w-20 border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </label>
+          <label class="flex items-center gap-1 text-[11px] text-slate-600">
+            归属广告组合
+            <select v-model="caPortfolioId"
+                    class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white min-w-[160px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">不指定</option>
+              <option v-for="p in caPortfolios" :key="'cap' + p.portfolio_id" :value="p.portfolio_id">{{ p.portfolio_name }}</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer select-none"
+                 title="默认挂载该父体下全部在售子体；勾上只挂载区间内有出单的子体">
+            <input type="checkbox" v-model="caOnlySoldChildren" class="accent-blue-600"> 仅挂载有出单的子体
+          </label>
+        </div>
+      </section>
+
+      <!-- 批量操作栏 -->
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <button @click="caExpandAll(true)" :disabled="!caFilteredRows.length"
+                  class="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg">一键展开</button>
+          <button @click="caExpandAll(false)" :disabled="!caFilteredRows.length"
+                  class="px-2.5 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg">全部折叠</button>
+          <button @click="caFetchSuggestions" :disabled="caSuggestLoading || !caShopId || !caFilteredRows.length"
+                  class="px-3 py-1.5 bg-white border border-blue-400 text-blue-700 hover:bg-blue-50 disabled:opacity-40 text-xs font-semibold rounded-lg">
+            {{ caSuggestLoading ? '拉取建议类目中…' : '批量拉取建议类目' }}
+          </button>
+          <span class="w-px h-4 bg-slate-200 mx-1"></span>
+          <button @click="caExportBulk" :disabled="!caSelectedCatCount || caExporting"
+                  class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-xs font-semibold rounded-lg">
+            {{ caExporting ? '导出中…' : '导出 Bulk Excel' }}
+          </button>
+          <button @click="caOpenConfirm" :disabled="!caSelectedCatCount || caCreating || !!caCookieMismatch"
+                  class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm">
+            {{ caCreating
+               ? `创建中 ${caCreateProgress.done}/${caCreateProgress.total}`
+               : `接口直接创建（${caSelectedCatCount} 个活动 / ${caSelectedParentCount} 个父体）` }}
+          </button>
+          <span v-if="caSuggestLoading" class="text-[11px] text-slate-500">每个父体挑出单最高的在售子体 ASIN 请求赛狐，并发限速中…</span>
+          <span v-else-if="caSelectedCatCount" class="text-[11px] text-slate-500 ml-auto">
+            合计日预算 <strong class="text-blue-700">¥{{ fmt(caSelectedBudget) }}</strong>
+          </span>
+        </div>
+        <p v-if="caCreateMsg" class="mt-2 text-xs" :class="caCreateMsgOk ? 'text-emerald-600' : 'text-rose-600'">{{ caCreateMsg }}</p>
+        <div v-if="caCreateProgress.total" class="mt-2 space-y-1">
+          <div class="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+            <div class="h-full bg-emerald-600 transition-all duration-300" :style="{ width: caCreateProgressPct + '%' }"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-500">
+            <span>已处理 {{ caCreateProgress.done }} / {{ caCreateProgress.total }} · 成功 {{ caCreateProgress.ok }} · 失败 {{ caCreateProgress.fail }}</span>
+            <span class="tabular-nums">{{ caCreateProgressPct }}%</span>
+          </div>
+        </div>
+        <div v-if="caCreateResults.length"
+             class="mt-2 max-h-36 overflow-auto rounded-lg border border-slate-200 divide-y divide-slate-100 text-[11px]">
+          <div v-for="res in caCreateResults" :key="'car' + res.key" class="px-2.5 py-1.5 flex items-start gap-2">
+            <span :class="res.success ? 'text-emerald-600' : 'text-rose-600'" class="font-semibold whitespace-nowrap">{{ res.success ? '成功' : '失败' }}</span>
+            <span class="text-slate-600 break-all">{{ res.campaign_name }}<span v-if="!res.success" class="text-rose-600"> · {{ res.error }}</span></span>
+          </div>
+        </div>
+        <div v-if="caFailedItems.length && !caCreating" class="mt-2">
+          <button @click="caRetryFailed"
+                  class="px-3 py-1.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold rounded-lg">
+            重试失败 {{ caFailedItems.length }} 条
+          </button>
+        </div>
+      </section>
+
+      <!-- 主从折叠表格 -->
+      <section v-if="caFilteredRows.length" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-auto" style="max-height: calc(100vh - 300px)">
+          <table class="w-full text-xs border-collapse" id="ca-table">
+            <thead class="bg-slate-50 sticky top-0 z-10">
+              <tr class="text-slate-500">
+                <th class="px-2 py-2 w-8 text-center font-medium" title="展开/折叠">展开</th>
+                <th class="px-2 py-2 w-9 text-center font-medium">
+                  <input type="checkbox" class="accent-blue-600" :checked="caAllVisibleSelected"
+                         @change="caToggleAllVisible($event)" title="全选当前筛选出的父体">
+                </th>
+                <th class="px-2 py-2 w-12 text-center font-medium">图片</th>
+                <th class="px-2 py-2 text-left font-medium whitespace-nowrap">父 SKU</th>
+                <th class="px-2 py-2 text-left font-medium whitespace-nowrap">清洗后品名</th>
+                <th class="px-2 py-2 text-center font-medium whitespace-nowrap">子体数</th>
+                <th class="px-2 py-2 text-left font-medium whitespace-nowrap">广告状态</th>
+                <th class="px-2 py-2 text-right font-medium whitespace-nowrap">客单均价</th>
+                <th class="px-2 py-2 text-right font-medium whitespace-nowrap cursor-pointer select-none"
+                    @click="caToggleQtySort" title="点击切换出单量排序">
+                  出单数量 {{ caSortMode === 'qty_desc' ? '↓' : (caSortMode === 'qty_asc' ? '↑' : '') }}
+                </th>
+                <th class="px-2 py-2 text-left font-medium whitespace-nowrap">类目概况</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="r in caFilteredRows" :key="'carow' + r.parent_sku">
+                <tr class="border-t border-slate-200 hover:bg-slate-50/70"
+                    :class="r._expanded ? 'bg-blue-50/30' : ''">
+                  <td class="px-2 py-1.5 text-center">
+                    <button @click="caToggleExpand(r)"
+                            class="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-500"
+                            :title="r._expanded ? '折叠' : '展开类目子行'">
+                      {{ r._expanded ? '▾' : '▸' }}
+                    </button>
+                  </td>
+                  <td class="px-2 py-1.5 text-center">
+                    <input type="checkbox" class="accent-blue-600"
+                           :checked="caParentAllSelected(r)"
+                           :disabled="!caParentSelectable(r)"
+                           @change="caToggleParent(r, $event)"
+                           title="勾选/取消该父体下全部可选类目">
+                    <span v-if="caParentPartial(r)" class="block text-[10px] leading-none text-blue-600 font-bold">−</span>
+                  </td>
+                  <td class="px-2 py-1.5 text-center">
+                    <img v-if="r.image_url" :src="imgSrc(r.image_url)"
+                         class="w-8 h-8 object-cover rounded border border-slate-200 mx-auto" alt="">
+                    <span v-else class="text-slate-300">—</span>
+                  </td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">
+                    <span class="font-semibold text-slate-800">{{ r.parent_sku }}</span>
+                    <span v-if="r.status_label" class="block text-[10px] text-slate-400">{{ r.status_label }}</span>
+                  </td>
+                  <td class="px-2 py-1.5 min-w-[180px]">
+                    <input v-model="r._name" @input="caOnNameEdit(r)"
+                           class="w-full border border-transparent hover:border-slate-300 focus:border-blue-400 rounded px-1 py-0.5 bg-transparent text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                           :title="r.raw_title || r._name" placeholder="清洗后品名（可编辑）">
+                  </td>
+                  <td class="px-2 py-1.5 text-center tabular-nums">
+                    <span class="text-slate-700">{{ r.child_count || (r.children || []).length }}</span>
+                    <span class="block text-[10px] text-slate-400">在售 {{ caOnSaleCount(r) }}</span>
+                  </td>
+                  <td class="px-2 py-1.5 text-[11px] text-slate-600 whitespace-nowrap">
+                    <span>{{ caAdStatusText(r) }}</span>
+                    <span v-if="Number(r.cat_manual_count || 0) > 0"
+                          class="ml-1 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-semibold">
+                      手动类目已开 {{ r.cat_manual_count }}
+                    </span>
+                  </td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">
+                    <span v-if="Number(r.price || 0) > 0" class="text-slate-800">¥{{ fmt(r.price) }}</span>
+                    <span v-else class="text-slate-300">—</span>
+                  </td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">
+                    <span v-if="caQtyValue(r) === null" class="text-slate-400" title="本地还没有该区间的出单数据，点「手动更新出单数据」">—</span>
+                    <span v-else :class="Number(caQtyValue(r)) > 0 ? 'font-semibold text-slate-900' : 'text-slate-400'">{{ caQtyValue(r) }}</span>
+                  </td>
+                  <td class="px-2 py-1.5 text-[11px] text-slate-600 whitespace-nowrap">
+                    {{ caCatSummary(r) }}
+                  </td>
+                </tr>
+
+                <template v-if="r._expanded">
+                  <tr v-for="cat in caCatsOf(r)" :key="'cac' + r.parent_sku + cat.key"
+                      class="border-t border-slate-100"
+                      :class="caCatConflict(r, cat) && !caCatDeployed(r, cat)
+                        ? 'bg-rose-50/70'
+                        : (caCatDeployed(r, cat) ? 'bg-slate-100/70' : (cat.selected ? 'bg-emerald-50/40' : 'bg-slate-50/40'))">
+                    <td colspan="10" class="px-3 py-2">
+                      <div class="flex flex-wrap items-start gap-3">
+                        <input type="checkbox" class="mt-1 accent-blue-600" v-model="cat.selected"
+                               :disabled="!caCatSelectable(r, cat)"
+                               :title="caCatDeployed(r, cat) ? '已投放相同类目' : (caCatConflict(r, cat) || '勾选后创建独立活动')">
+                        <div class="min-w-[240px] flex-1">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <a :href="cat.amazon_url" target="_blank" rel="noopener"
+                               class="text-blue-700 hover:text-blue-900 underline font-semibold">{{ cat.name || cat.leaf }}</a>
+                            <span v-if="caCatDeployed(r, cat)"
+                                  class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-semibold">已投放</span>
+                            <span v-if="caCatConflict(r, cat) && !caCatDeployed(r, cat)"
+                                  class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-semibold">{{ caCatConflict(r, cat) }}</span>
+                            <span v-if="cat.zh_note" class="text-[11px] text-slate-500">{{ cat.zh_note }}</span>
+                            <span v-if="cat.custom" class="text-[10px] text-slate-400">手动添加</span>
+                          </div>
+                          <div class="mt-0.5 text-[10px] text-slate-400 break-all">{{ cat.path }}</div>
+                        </div>
+                        <div class="w-[300px]">
+                          <input v-model="cat.campaign_name" @input="cat._nameCustom = true"
+                                 class="w-full border border-slate-300 rounded px-1.5 py-0.5 text-[11px] bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                 placeholder="活动名（可微调）">
+                          <div class="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                            <span>活动名预览（可微调）</span>
+                            <span :class="(cat.campaign_name || '').length > 128 ? 'text-rose-600' : ''">{{ (cat.campaign_name || '').length }}/128</span>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <label class="flex items-center gap-1 text-[10px] text-slate-500">
+                            日预算 ¥
+                            <input v-model.number="cat.budget" @input="cat._budgetCustom = true" type="number" min="1" step="1"
+                                   class="w-16 border border-slate-300 rounded px-1.5 py-0.5 text-[11px] bg-white focus:outline-none focus:ring-1 focus:ring-blue-500">
+                          </label>
+                          <label class="flex items-center gap-1 text-[10px] text-slate-500">
+                            竞价 ¥
+                            <input v-model.number="cat.bid" @input="cat._bidCustom = true" type="number" min="1" step="1"
+                                   class="w-16 border border-slate-300 rounded px-1.5 py-0.5 text-[11px] bg-white focus:outline-none focus:ring-1 focus:ring-blue-500">
+                          </label>
+                        </div>
+                        <div class="w-[110px] text-[11px]">
+                          <span v-if="cat._createError" class="text-rose-600 break-all">{{ cat._createError }}</span>
+                          <span v-else-if="caCatDeployed(r, cat)" class="text-slate-400">已投放，无需重复创建</span>
+                          <span v-else-if="caCatConflict(r, cat)" class="text-rose-600">{{ caCatConflict(r, cat) }}</span>
+                          <span v-else-if="cat.selected" class="text-emerald-600 font-medium">将创建独立活动</span>
+                          <span v-else class="text-slate-400">未勾选</span>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr class="border-t border-slate-100 bg-slate-50/30">
+                    <td colspan="10" class="px-3 py-1.5">
+                      <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                        <button @click="caOpenSearch(r.parent_sku)"
+                                class="px-2 py-1 border border-blue-300 text-blue-700 hover:bg-blue-50 rounded-lg font-medium">＋ 搜索/添加其他类目</button>
+                        <button @click="caLoadSuggestFor([r.parent_sku], true)" :disabled="caRowState(r).loading"
+                                class="px-2 py-1 border border-slate-300 text-slate-600 hover:bg-slate-100 rounded-lg">
+                          {{ caRowState(r).loading ? '拉取中…' : (caCatsOf(r).length ? '重新拉取建议类目' : '拉取建议类目') }}
+                        </button>
+                        <span v-if="caRowState(r).error" class="text-rose-600">{{ caRowState(r).error }}</span>
+                        <span v-else-if="caRowState(r).asin" class="text-slate-400">
+                          代表子体 ASIN：{{ caRowState(r).asin }}（{{ caAsinSourceLabel(caRowState(r).source) }}，出单 {{ caRowState(r).child_qty || 0 }}）
+                        </span>
+                        <span v-else-if="!caCatsOf(r).length && !caRowState(r).loading" class="text-slate-400">
+                          还没有类目 —— 点「拉取建议类目」或「＋ 搜索/添加其他类目」
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <div class="px-3 py-2 border-t border-slate-100 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-500">
+          <span>1 个类目 = 1 个独立广告活动（1 广告组 + 1 条类目投放），广告组默认挂载该父体全部在售子体。</span>
+          <span>命名：<code class="text-slate-700">{父SKU}_{清洗后品名}_手动类目_{末级类目名}_{YYYYMMDD}</code>，超 128 字符只截断末级类目名。</span>
+          <span class="text-rose-500">已投放相同类目 / 同名活动 / 缺子体标红禁止提交。</span>
+        </div>
+      </section>
+
+      <!-- 空态 -->
+      <section v-else-if="!caLoading" class="text-center text-slate-400 py-14 text-sm">
+        {{ !caShopId ? '请先选择店铺'
+           : (caError ? caError
+             : (caCache.exists ? '当前筛选条件下没有父体'
+               : '本地暂无该区间的出单数据，点上方「手动更新出单数据」拉取')) }}
+      </section>
+
+      <!-- 搜索类目弹层 -->
+      <div v-if="caSearchOpen" class="fixed inset-0 bg-black/40 z-[120] flex items-center justify-center p-4"
+           @click.self="caSearchOpen = ''">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col">
+          <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-slate-800">搜索/添加其他类目</h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">父 SKU：{{ caSearchOpen }} · 数据来自赛狐「分类 → 搜索」</p>
+            </div>
+            <button @click="caSearchOpen = ''" class="px-2 py-1 text-xs text-slate-500 hover:text-slate-800">关闭</button>
+          </div>
+          <div class="px-4 py-2.5 border-b border-slate-100 flex items-center gap-2">
+            <input v-model="caSearchKeyword" @keyup.enter="caDoSearch" placeholder="输入日文类目关键词，如 ゴルフ…"
+                   class="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button @click="caDoSearch" :disabled="caSearchLoading || !caSearchKeyword.trim()"
+                    class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold rounded-lg">
+              {{ caSearchLoading ? '搜索中…' : '搜索' }}
+            </button>
+          </div>
+          <div class="overflow-y-auto flex-1 divide-y divide-slate-100">
+            <div v-for="row in caSearchRows" :key="'casr' + row.category_id" class="px-4 py-2 flex items-start gap-2">
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-medium text-slate-800">
+                  {{ row.name || row.leaf }}
+                  <span v-if="row.zh_note" class="text-[11px] text-slate-500">· {{ row.zh_note }}</span>
+                </div>
+                <div class="text-[10px] text-slate-400 break-all">{{ row.path }}</div>
+              </div>
+              <button @click="caAddSearchCat(row)"
+                      class="px-2 py-1 border border-blue-300 text-blue-700 hover:bg-blue-50 rounded-lg text-[11px] font-medium whitespace-nowrap">添加</button>
+            </div>
+            <div v-if="!caSearchRows.length && !caSearchLoading" class="px-4 py-8 text-center text-xs text-slate-400">
+              {{ caSearchError || '输入关键词搜索类目' }}
+            </div>
+          </div>
+          <div class="px-4 py-2 border-t border-slate-200 text-[11px] text-slate-400 flex justify-between">
+            <span>共 {{ caSearchTotal }} 条，最多显示 20 条</span>
+            <span v-if="caSearchError" class="text-rose-600">{{ caSearchError }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 创建二次确认弹窗 -->
+      <div v-if="caConfirmOpen" class="fixed inset-0 bg-black/40 z-[130] flex items-center justify-center p-4"
+           @click.self="caConfirmOpen = false">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[80vh] flex flex-col">
+          <div class="px-5 py-3.5 border-b border-slate-200">
+            <h3 class="text-sm font-bold text-slate-800">确认接口直接创建</h3>
+            <p class="text-[11px] text-slate-500 mt-1">
+              涉及 <strong>{{ caConfirmParents }}</strong> 个父体 ·
+              将创建 <strong>{{ caConfirmItems.length }}</strong> 个活动 ·
+              合计日预算 <strong>¥{{ fmt(caConfirmBudget) }}</strong>
+            </p>
+          </div>
+          <div class="overflow-y-auto flex-1 px-5 py-3 space-y-1.5 text-[11px]">
+            <div v-for="it in caConfirmItems" :key="'cci' + it.key" class="flex items-start gap-2">
+              <span class="text-slate-400 whitespace-nowrap">{{ it.parent_sku }}</span>
+              <span class="text-slate-700 break-all">{{ it.campaign_name }}</span>
+              <span class="ml-auto text-slate-500 whitespace-nowrap">¥{{ it.budget }} / 竞价 ¥{{ it.bid }}</span>
+            </div>
+          </div>
+          <div class="px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2">
+            <button @click="caConfirmOpen = false" :disabled="caCreating"
+                    class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-600 hover:bg-slate-50">取消</button>
+            <button @click="caConfirmCreate" :disabled="caCreating"
+                    class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg">
+              {{ caCreating ? '创建中…' : '确认创建' }}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div v-show="activeTab === 'auto'">
@@ -9563,6 +10003,754 @@
           rnRows.value = rnRows.value.map(r => (r.selectable ? { ...r, _sel: on } : r));
         };
 
+        /* ================================================================
+           v2.28 出单驱动 · 手动类目投放
+           - 出单数据本地化：进页只读本地缓存，点「手动更新出单数据」才拉赛狐
+           - 建议类目：每个父体挑出单最高的在售子体 ASIN 请求赛狐
+           - 1 类目 = 1 独立活动，命名 {父SKU}_{品名}_手动类目_{末级类目}_{YYYYMMDD}
+           ================================================================ */
+        const caShopId = ref('');
+        const caDays = ref(30);
+        const caStart = ref(daysAgo(29));
+        const caEnd = ref(daysAgo(0));
+        const caRows = ref([]);
+        const caCache = ref({ exists: false });
+        const caRange = ref({ start: daysAgo(29), end: daysAgo(0) });
+        const caAds = ref({});
+        const caLoading = ref(false);
+        const caSyncing = ref(false);
+        const caRefreshingAds = ref(false);
+        const caError = ref('');
+        const caMsg = ref('');
+        const caKeyword = ref('');
+        const caMinQty = ref(0);
+        const caOnlyPositive = ref(false);
+        const caManualFilter = ref('');
+        const caSortMode = ref('qty_desc');
+        const caDefaultBudget = ref(100);
+        const caDefaultBid = ref(25);
+        const caPortfolioId = ref('');
+        const caPortfolios = ref([]);
+        const caOnlySoldChildren = ref(false);
+        // caSuggest: {父SKU: {loading, loaded, error, asin, source, child_qty, categories:[...]}}
+        const caSuggest = ref({});
+        const caSuggestLoading = ref(false);
+        const caSearchOpen = ref('');
+        const caSearchKeyword = ref('');
+        const caSearchRows = ref([]);
+        const caSearchTotal = ref(0);
+        const caSearchLoading = ref(false);
+        const caSearchError = ref('');
+        const caCreating = ref(false);
+        const caCreateProgress = ref({ done: 0, total: 0, ok: 0, fail: 0 });
+        const caCreateResults = ref([]);
+        const caCreateMsg = ref('');
+        const caCreateMsgOk = ref(true);
+        const caFailedItems = ref([]);
+        const caConfirmOpen = ref(false);
+        const caConfirmItems = ref([]);
+        const caExporting = ref(false);
+
+        const caCookieMismatch = computed(() => {
+          if (!caShopId.value) return '';
+          const shopNameOf = (sid) => {
+            const s = dbShops.value.find(x => String(x.shop_id) === String(sid));
+            return (s && (s.shop_name || s.shop_id)) || String(sid);
+          };
+          const active = accounts.value.find(a => a.active);
+          if (active && active.shops && active.shops.length) {
+            const ok = active.shops.some(x => String(x.shop_id) === String(caShopId.value));
+            return ok ? '' : (active.label || shopNameOf(caShopId.value));
+          }
+          if (!shopAccess.value || !shopAccess.value.ok) return '';
+          const hit = (shopAccess.value.missing || [])
+            .find(m => String(m.shop_id) === String(caShopId.value));
+          return hit ? (hit.shop_name || hit.shop_id) : '';
+        });
+
+        const caTodayStr = () => {
+          const d = new Date();
+          return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
+        };
+        const caLeafOfPath = (path) => {
+          const parts = String(path || '').replace(/＞/g, '/').replace(/>/g, '/')
+            .split('/').map(s => s.trim()).filter(Boolean);
+          return parts.length ? parts[parts.length - 1] : '';
+        };
+        const caCleanLeaf = (leaf) => String(leaf || '').trim()
+          .replace(/\//g, '-').replace(/_/g, '-').replace(/\s+/g, ' ')
+          .replace(/^[ -]+|[ -]+$/g, '');
+        // 与后端 core.category_ads.build_campaign_name 保持同一口径：
+        // 超 128 字符只截断末级类目名部分。
+        const caCampaignName = (parentSku, productName, catPath, dateStr) => {
+          const sku = String(parentSku || '').trim();
+          const name = String(productName || '').trim() || '商品';
+          const date = String(dateStr || caTodayStr()).trim();
+          const leaf0 = caCleanLeaf(caLeafOfPath(catPath));
+          const head = `${sku}_${name}_手动类目_`;
+          const tail = `_${date}`;
+          const room = 128 - head.length - tail.length;
+          if (room <= 0) return (head + leaf0 + tail).slice(0, 128);
+          let leaf = leaf0;
+          if (leaf.length > room) leaf = leaf.slice(0, room).replace(/[- ]+$/, '');
+          return (head + leaf + tail).slice(0, 128);
+        };
+
+        const caNameOf = (r) => String((r && r._name) || '').trim() || (r && r.title) || '商品';
+        const caRowState = (r) => caSuggest.value[(r && r.parent_sku) || ''] || {};
+        const caCatsOf = (r) => {
+          const st = caSuggest.value[(r && r.parent_sku) || ''];
+          return (st && st.categories) || [];
+        };
+        const caEnsureCatState = (sku) => {
+          if (!caSuggest.value[sku]) {
+            caSuggest.value[sku] = {
+              loading: false, loaded: false, error: '', asin: '', source: '', child_qty: 0, categories: [],
+            };
+          }
+          return caSuggest.value[sku];
+        };
+        const caAsinSourceLabel = (src) => ({
+          top_sale: '出单最高', first_on_sale: '首个在售', first_child: '首个有 ASIN 子体', none: '无可用子体',
+        }[src] || '代表子体');
+
+        const caChildrenFor = (r) => {
+          const list = ((r && r.children) || []).filter(c => c.on_sale !== false);
+          if (!caOnlySoldChildren.value) return list;
+          return list.filter(c => Number(c.qty || 0) > 0);
+        };
+        const caOnSaleCount = (r) => ((r && r.children) || []).filter(c => c.on_sale !== false).length;
+
+        const caBuildCatObj = (r, raw, custom) => {
+          const cid = String(raw.category_id || raw.categoryId || raw.id || '').trim();
+          const path = String(raw.path || raw.category || '').trim();
+          const leafRaw = raw.leaf || caLeafOfPath(path) || raw.name || '';
+          const leaf = caCleanLeaf(leafRaw);
+          const name = String(raw.name || leafRaw || '').trim();
+          const cat = {
+            key: `${r.parent_sku}|${cid || name}`,
+            category_id: cid,
+            name: name,
+            path: path || (name ? `/${name}` : ''),
+            leaf: leaf,
+            zh_note: raw.zh_note || '',
+            amazon_url: raw.amazon_url
+              || (cid ? `https://www.amazon.co.jp/s?rh=n%3A${encodeURIComponent(cid)}`
+                      : `https://www.amazon.co.jp/s?k=${encodeURIComponent(name)}`),
+            custom: !!custom,
+            deployed: false,
+            selected: false,
+            budget: Number(caDefaultBudget.value) || 100,
+            bid: Number(caDefaultBid.value) || 25,
+            campaign_name: '',
+            _nameCustom: false,
+            _budgetCustom: false,
+            _bidCustom: false,
+            _createError: '',
+          };
+          cat.campaign_name = caCampaignName(r.parent_sku, caNameOf(r), cat.path);
+          return cat;
+        };
+        const caAddCatToRow = (r, raw, custom) => {
+          const st = caEnsureCatState(r.parent_sku);
+          const cid = String(raw.category_id || raw.categoryId || raw.id || '').trim();
+          const path = String(raw.path || raw.category || '').trim();
+          const name = String(raw.name || raw.leaf || caLeafOfPath(path) || '').trim();
+          if (!cid && !name) return { ok: false, error: '缺少类目信息' };
+          const dup = st.categories.some(c =>
+            (cid && c.category_id === cid) || (!cid && c.name === name));
+          if (dup) return { ok: false, error: '该类目已在列表中' };
+          const cat = caBuildCatObj(r, raw, custom);
+          st.categories.push(cat);
+          return { ok: true, cat: st.categories[st.categories.length - 1] };
+        };
+        const caCatDeployed = (r, cat) => {
+          if (cat.deployed) return true;
+          const leaves = ((r && r.manual_leaves) || []).map(x => String(x || '').toLowerCase());
+          return !!cat.leaf && leaves.includes(String(cat.leaf).toLowerCase());
+        };
+        const caCatConflict = (r, cat) => {
+          const name = String(cat.campaign_name || '').trim();
+          if (!name) return '缺少活动名';
+          if (name.length > 128) return '活动名超过 128 字符';
+          if (caCatDeployed(r, cat)) return '已投放';
+          if (!caChildrenFor(r).length) return '没有可挂载的在售子体';
+          const existing = (caAds.value && caAds.value.campaign_names) || [];
+          if (existing.some(n => String(n || '').trim().toLowerCase() === name.toLowerCase())) {
+            return '同店铺已有同名活动';
+          }
+          const dupe = caCatsOf(r).some(c =>
+            c.key !== cat.key && String(c.campaign_name || '').trim().toLowerCase() === name.toLowerCase());
+          if (dupe) return '同类目活动名重复';
+          return '';
+        };
+        const caCatSelectable = (r, cat) => !caCatDeployed(r, cat) && !caCatConflict(r, cat);
+        const caSelectableCats = (r) => caCatsOf(r).filter(cat => caCatSelectable(r, cat));
+        const caParentAllSelected = (r) => {
+          const list = caSelectableCats(r);
+          return list.length > 0 && list.every(cat => cat.selected);
+        };
+        const caParentPartial = (r) => {
+          const list = caSelectableCats(r);
+          const n = list.filter(cat => cat.selected).length;
+          return n > 0 && n < list.length;
+        };
+        const caParentSelectable = (r) => caSelectableCats(r).length > 0;
+        const caToggleParent = (r, e) => {
+          const on = !!(e && e.target && e.target.checked);
+          caSelectableCats(r).forEach(cat => { cat.selected = on; });
+        };
+        const caToggleAllVisible = (e) => {
+          const on = !!(e && e.target && e.target.checked);
+          caFilteredRows.value.forEach(r => caSelectableCats(r).forEach(cat => { cat.selected = on; }));
+        };
+        const caOnNameEdit = (r) => {
+          caCatsOf(r).forEach(cat => {
+            if (!cat._nameCustom) cat.campaign_name = caCampaignName(r.parent_sku, caNameOf(r), cat.path);
+          });
+        };
+        const caApplyGlobalDefaults = () => {
+          const b = Number(caDefaultBudget.value) || 0;
+          const bid = Number(caDefaultBid.value) || 0;
+          Object.values(caSuggest.value || {}).forEach(st => {
+            (st.categories || []).forEach(cat => {
+              if (!cat._budgetCustom && b > 0) cat.budget = b;
+              if (!cat._bidCustom && bid > 0) cat.bid = bid;
+            });
+          });
+        };
+        const caQtyValue = (r) => {
+          if (!r) return null;
+          if (r.sales_available === false) return null;
+          if (r.qty === null || r.qty === undefined) return null;
+          return Number(r.qty);
+        };
+        const caAdStatusText = (r) => {
+          if (!r || r.ad_enabled === null || r.ad_enabled === undefined) return '未读取';
+          return `自动 ${r.auto_count || 0} · 手动 ${r.manual_count || 0} · 手动类目 ${r.cat_manual_count || 0}`;
+        };
+        const caCatSummary = (r) => {
+          const cats = caCatsOf(r);
+          const sel = cats.filter(c => c.selected && caCatSelectable(r, c));
+          const budget = sel.reduce((s, c) => s + (Number(c.budget) || 0), 0);
+          return `已选 ${sel.length} / 共 ${cats.length} 个类目 · 预计日预算 ¥${fmt(budget)}`;
+        };
+        const caFilteredRows = computed(() => {
+          let rows = caRows.value.slice();
+          const kw = String(caKeyword.value || '').trim().toLowerCase();
+          if (kw) {
+            rows = rows.filter(r =>
+              String(r.parent_sku || '').toLowerCase().includes(kw)
+              || String(r._name || r.title || '').toLowerCase().includes(kw));
+          }
+          const minQty = Number(caMinQty.value) || 0;
+          if (caOnlyPositive.value || minQty > 0) {
+            const threshold = Math.max(1, minQty);
+            rows = rows.filter(r => caQtyValue(r) !== null && caQtyValue(r) >= threshold);
+          }
+          if (caManualFilter.value === 'none') rows = rows.filter(r => !Number(r.cat_manual_count || 0));
+          if (caManualFilter.value === 'opened') rows = rows.filter(r => Number(r.cat_manual_count || 0) > 0);
+          if (caSortMode.value === 'qty_desc' || caSortMode.value === 'qty_asc') {
+            const dir = caSortMode.value === 'qty_desc' ? -1 : 1;
+            rows.sort((a, b) => {
+              const av = caQtyValue(a);
+              const bv = caQtyValue(b);
+              if (av === null && bv === null) return String(a.parent_sku).localeCompare(String(b.parent_sku));
+              if (av === null) return 1;
+              if (bv === null) return -1;
+              return (av - bv) * dir || String(a.parent_sku).localeCompare(String(b.parent_sku));
+            });
+          }
+          return rows;
+        });
+        const caSelectedItems = computed(() => {
+          const out = [];
+          caRows.value.forEach(r => {
+            caCatsOf(r).forEach(cat => {
+              if (cat.selected && caCatSelectable(r, cat)) out.push({ row: r, cat });
+            });
+          });
+          return out;
+        });
+        const caSelectedCatCount = computed(() => caSelectedItems.value.length);
+        const caSelectedParentCount = computed(() =>
+          new Set(caSelectedItems.value.map(x => x.row.parent_sku)).size);
+        const caSelectedBudget = computed(() =>
+          caSelectedItems.value.reduce((s, x) => s + (Number(x.cat.budget) || 0), 0));
+        const caAllVisibleSelected = computed(() => {
+          const list = [];
+          caFilteredRows.value.forEach(r => caSelectableCats(r).forEach(cat => list.push(cat)));
+          return list.length > 0 && list.every(cat => cat.selected);
+        });
+        const caCreateProgressPct = computed(() => {
+          const p = caCreateProgress.value;
+          return p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
+        });
+        const caConfirmParents = computed(() =>
+          new Set(caConfirmItems.value.map(it => it.parent_sku)).size);
+        const caConfirmBudget = computed(() =>
+          caConfirmItems.value.reduce((s, it) => s + (Number(it.budget) || 0), 0));
+
+        const caClearSelection = () => {
+          Object.values(caSuggest.value || {}).forEach(st => {
+            (st.categories || []).forEach(cat => { cat.selected = false; });
+          });
+        };
+        const caToggleExpand = (r) => {
+          r._expanded = !r._expanded;
+          if (r._expanded) {
+            const st = caSuggest.value[r.parent_sku];
+            if (!st || (!st.loaded && !st.loading)) caLoadSuggestFor([r.parent_sku], false);
+          }
+        };
+        const caExpandAll = (on) => {
+          caFilteredRows.value.forEach(r => { r._expanded = !!on; });
+        };
+        const caToggleQtySort = () => {
+          caSortMode.value = caSortMode.value === 'qty_desc' ? 'qty_asc' : 'qty_desc';
+        };
+
+        const caApplyRows = (rows) => {
+          caRows.value = (rows || []).map(r => ({
+            ...r,
+            _name: r.title || r.parent_sku || '',
+            _expanded: false,
+          }));
+        };
+
+        const caLoadOverview = async (withAds) => {
+          if (!caShopId.value) { caRows.value = []; return; }
+          if (!withAds) caLoading.value = true;
+          try {
+            const qs = new URLSearchParams({
+              shop_id: caShopId.value,
+              start: caStart.value,
+              end: caEnd.value,
+              with_ads: withAds ? '1' : '0',
+            });
+            const res = await fetch(`/api/category-ads/overview?${qs.toString()}`);
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(d.detail || '读取本地数据失败');
+            if (!d.ok) {
+              if (!withAds) {
+                caRows.value = [];
+                caCache.value = d.cache || { exists: false };
+                caError.value = d.error || '读取失败';
+              }
+              return;
+            }
+            caError.value = '';
+            caRange.value = d.range || { start: caStart.value, end: caEnd.value };
+            caCache.value = d.cache || { exists: false };
+            if (withAds) {
+              caAds.value = d.ads || {};
+              if (!caRows.value.length) {
+                caApplyRows(d.rows || []);
+              } else {
+                const bySku = {};
+                (d.rows || []).forEach(x => { bySku[x.parent_sku] = x; });
+                caRows.value.forEach(r => {
+                  const fresh = bySku[r.parent_sku];
+                  if (!fresh) return;
+                  r.ad_state = fresh.ad_state;
+                  r.ad_enabled = fresh.ad_enabled;
+                  r.auto_count = fresh.auto_count;
+                  r.manual_count = fresh.manual_count;
+                  r.other_count = fresh.other_count;
+                  r.business_count = fresh.business_count;
+                  r.ad_total = fresh.ad_total;
+                  r.cat_manual_count = fresh.cat_manual_count;
+                  r.manual_leaves = fresh.manual_leaves || [];
+                });
+              }
+            } else {
+              caAds.value = d.ads || caAds.value || {};
+              caApplyRows(d.rows || []);
+            }
+          } catch (e) {
+            if (!withAds) caError.value = (e && e.message) || '读取本地数据失败';
+          } finally {
+            if (!withAds) caLoading.value = false;
+          }
+        };
+
+        const caLoadPortfolios = async () => {
+          if (!caShopId.value) { caPortfolios.value = []; return; }
+          try {
+            const res = await fetch(`/api/shops/${encodeURIComponent(caShopId.value)}/portfolios`);
+            if (!res.ok) return;
+            const d = await res.json();
+            caPortfolios.value = d.portfolios || [];
+          } catch (e) { caPortfolios.value = []; }
+        };
+
+        const caOnShopChange = async () => {
+          caSuggest.value = {};
+          caRows.value = [];
+          caCache.value = { exists: false };
+          caAds.value = {};
+          caError.value = '';
+          caMsg.value = '';
+          caCreateResults.value = [];
+          caCreateProgress.value = { done: 0, total: 0, ok: 0, fail: 0 };
+          caCreateMsg.value = '';
+          caFailedItems.value = [];
+          caConfirmOpen.value = false;
+          if (!caShopId.value) return;
+          caLoadPortfolios();
+          await caLoadOverview(0);
+          caLoadOverview(1);
+        };
+
+        const caSetPreset = async (n) => {
+          caDays.value = Number(n) || 30;
+          caEnd.value = daysAgo(0);
+          caStart.value = daysAgo(caDays.value - 1);
+          await caLoadOverview(0);
+          caLoadOverview(1);
+        };
+        const caApplyCustomRange = async () => {
+          caDays.value = 0;
+          await caLoadOverview(0);
+          caLoadOverview(1);
+        };
+
+        const caSyncSales = async () => {
+          if (!caShopId.value || caSyncing.value) return;
+          if (caStart.value > caEnd.value) { caError.value = '开始日期不能晚于结束日期'; return; }
+          caSyncing.value = true;
+          caError.value = '';
+          caMsg.value = '正在调用赛狐拉取出单数据…';
+          try {
+            const res = await fetch('/api/category-ads/sync-sales', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ shop_id: caShopId.value, start: caStart.value, end: caEnd.value }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(d.detail || '更新出单数据失败');
+            caMsg.value = `出单数据已更新（${caStart.value} ~ ${caEnd.value}），更新时间 ${d.updated_at || ''}`;
+            showToast('出单数据已更新');
+            await caLoadOverview(0);
+            caLoadOverview(1);
+          } catch (e) {
+            caError.value = (e && e.message) || '更新出单数据失败';
+            caMsg.value = '';
+            showToast(caError.value);
+          } finally {
+            caSyncing.value = false;
+          }
+        };
+
+        const caRefreshAds = async () => {
+          if (!caShopId.value || caRefreshingAds.value) return;
+          caRefreshingAds.value = true;
+          try {
+            const res = await fetch('/api/category-ads/refresh-ads', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ shop_id: caShopId.value, refresh: true }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(d.detail || '刷新广告状态失败');
+            caRows.value.forEach(r => {
+              r.manual_leaves = (d.manual_by_parent || {})[r.parent_sku] || [];
+              r.cat_manual_count = (d.manual_enabled_counts || {})[r.parent_sku] || 0;
+            });
+            caAds.value = {
+              ...(caAds.value || {}),
+              coverage_ready: !!d.coverage_ok,
+              campaign_index_ready: !!d.campaign_ok,
+              campaign_count: d.campaign_count || 0,
+              campaign_names: d.campaign_names || [],
+              error: d.coverage_error || d.campaign_error || '',
+            };
+            if (d.coverage_error || d.campaign_error) {
+              caError.value = d.coverage_error || d.campaign_error;
+            } else {
+              caMsg.value = `广告状态已刷新：现有活动 ${d.campaign_count || 0} 个`;
+            }
+            await caLoadOverview(1);
+          } catch (e) {
+            caError.value = (e && e.message) || '刷新广告状态失败';
+          } finally {
+            caRefreshingAds.value = false;
+          }
+        };
+
+        const caSuggestParents = async (parentSkus) => {
+          const list = (parentSkus || []).filter(Boolean);
+          if (!list.length || !caShopId.value) return;
+          list.forEach(sku => {
+            const st = caEnsureCatState(sku);
+            st.loading = true;
+            st.error = '';
+          });
+          caSuggestLoading.value = true;
+          try {
+            const res = await fetch('/api/category-ads/suggest', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shop_id: caShopId.value,
+                parent_skus: list,
+                start: caRange.value.start,
+                end: caRange.value.end,
+              }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(d.detail || '拉取建议类目失败');
+            const results = d.results || {};
+            list.forEach(sku => {
+              const st = caEnsureCatState(sku);
+              const info = results[sku] || {};
+              st.loading = false;
+              st.loaded = true;
+              st.error = info.error || '';
+              st.asin = info.asin || '';
+              st.source = info.asin_source || '';
+              st.child_qty = Number(info.child_qty || 0);
+              const row = caRows.value.find(r => r.parent_sku === sku);
+              if (row) {
+                (info.categories || []).forEach(raw => caAddCatToRow(row, raw, false));
+              }
+            });
+          } catch (e) {
+            list.forEach(sku => {
+              const st = caEnsureCatState(sku);
+              st.loading = false;
+              st.error = (e && e.message) || '拉取建议类目失败';
+            });
+            caError.value = (e && e.message) || '拉取建议类目失败';
+          } finally {
+            caSuggestLoading.value = false;
+          }
+        };
+        const caFetchSuggestions = async () => {
+          if (caSuggestLoading.value) return;
+          const pending = caFilteredRows.value.filter(r => {
+            const st = caSuggest.value[r.parent_sku];
+            return !st || !st.loaded || !(st.categories || []).length;
+          }).map(r => r.parent_sku);
+          const target = pending.length ? pending : caFilteredRows.value.map(r => r.parent_sku);
+          if (!target.length) { showToast('当前没有可拉取的父体'); return; }
+          await caSuggestParents(target);
+        };
+        const caLoadSuggestFor = async (skus, force) => {
+          const list = (skus || []).filter(sku => {
+            const st = caSuggest.value[sku];
+            return force || !st || !st.loaded || st.error;
+          });
+          if (!list.length) return;
+          await caSuggestParents(list);
+        };
+
+        const caOpenSearch = (sku) => {
+          caSearchOpen.value = sku;
+          caSearchKeyword.value = '';
+          caSearchRows.value = [];
+          caSearchTotal.value = 0;
+          caSearchError.value = '';
+        };
+        const caDoSearch = async () => {
+          const kw = String(caSearchKeyword.value || '').trim();
+          if (!kw || !caShopId.value || caSearchLoading.value) return;
+          caSearchLoading.value = true;
+          caSearchError.value = '';
+          try {
+            const res = await fetch('/api/category-ads/search-category', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ shop_id: caShopId.value, keyword: kw, page_no: 1, page_size: 20 }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(d.detail || '搜索类目失败');
+            caSearchRows.value = d.rows || [];
+            caSearchTotal.value = Number(d.total || 0);
+            if (!caSearchRows.value.length) caSearchError.value = '没有搜到匹配的类目';
+          } catch (e) {
+            caSearchRows.value = [];
+            caSearchError.value = (e && e.message) || '搜索类目失败';
+          } finally {
+            caSearchLoading.value = false;
+          }
+        };
+        const caAddSearchCat = (raw) => {
+          const sku = caSearchOpen.value;
+          const r = caRows.value.find(x => x.parent_sku === sku);
+          if (!r) return;
+          const out = caAddCatToRow(r, raw, true);
+          if (!out.ok) { showToast(out.error || '添加失败'); return; }
+          out.cat.selected = caCatSelectable(r, out.cat);
+          showToast(`已添加类目：${out.cat.name || out.cat.leaf}`);
+          caSearchOpen.value = '';
+        };
+
+        const caBuildItems = (pairs) => (pairs || []).map(({ row, cat }) => ({
+          key: cat.key,
+          parent_sku: row.parent_sku,
+          product_name: caNameOf(row),
+          campaign_name: String(cat.campaign_name || '').trim(),
+          category_id: String(cat.category_id || ''),
+          category_path: cat.path || '',
+          category_name: cat.name || cat.leaf || '',
+          budget: Number(cat.budget) || Number(caDefaultBudget.value) || 100,
+          bid: Number(cat.bid) || Number(caDefaultBid.value) || 25,
+          children: caChildrenFor(row).map(c => ({ asin: c.asin || '', msku: c.msku || '' })),
+        }));
+        const caOpenConfirm = () => {
+          if (caCookieMismatch.value) {
+            caError.value = `当前 Cookie 账号不含「${caCookieMismatch.value}」，请先切换账号`;
+            return;
+          }
+          const pairs = caSelectedItems.value;
+          if (!pairs.length) { showToast('请先勾选要创建的类目'); return; }
+          const items = caBuildItems(pairs);
+          if (items.some(it => !it.category_id || !/^\d+$/.test(it.category_id))) {
+            showToast('存在缺少有效类目 ID 的行，无法创建');
+            return;
+          }
+          caConfirmItems.value = items;
+          caConfirmOpen.value = true;
+        };
+        const caRunCreate = async (items) => {
+          if (!items.length || caCreating.value) return;
+          caCreating.value = true;
+          caCreateResults.value = [];
+          caFailedItems.value = [];
+          caCreateMsg.value = '';
+          caCreateProgress.value = { done: 0, total: items.length, ok: 0, fail: 0 };
+          let first = true;
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            let res;
+            try {
+              const resp = await fetch('/api/category-ads/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  shop_id: caShopId.value,
+                  items: [it],
+                  portfolio_id: caPortfolioId.value || '',
+                  strategy: 'manual',
+                  refresh_index: first,
+                }),
+              });
+              const d = await resp.json().catch(() => ({}));
+              if (!resp.ok) throw new Error(d.detail || '创建失败');
+              res = (d.results && d.results[0]) || { ...it, success: false, error: '赛狐没有返回结果' };
+            } catch (e) {
+              res = { ...it, success: false, error: (e && e.message) || '请求失败' };
+            }
+            first = false;
+            const ok = !!res.success;
+            caCreateResults.value.push({
+              key: it.key,
+              parent_sku: it.parent_sku,
+              campaign_name: it.campaign_name,
+              success: ok,
+              error: res.error || '',
+            });
+            caCreateProgress.value = {
+              done: i + 1,
+              total: items.length,
+              ok: caCreateProgress.value.ok + (ok ? 1 : 0),
+              fail: caCreateProgress.value.fail + (ok ? 0 : 1),
+            };
+            if (!ok) caFailedItems.value.push({ ...it, error: res.error || '' });
+            const row = caRows.value.find(r => r.parent_sku === it.parent_sku);
+            if (row) {
+              const cat = caCatsOf(row).find(c => c.key === it.key)
+                || caCatsOf(row).find(c => c.category_id === it.category_id);
+              if (cat) {
+                if (ok) {
+                  cat.selected = false;
+                  cat.deployed = true;
+                  cat._createError = '';
+                  const leaves = row.manual_leaves || (row.manual_leaves = []);
+                  if (cat.leaf && !leaves.some(x => String(x).toLowerCase() === String(cat.leaf).toLowerCase())) {
+                    leaves.push(cat.leaf);
+                  }
+                  row.cat_manual_count = Number(row.cat_manual_count || 0) + 1;
+                } else {
+                  cat._createError = res.error || '创建失败';
+                }
+              }
+            }
+          }
+          caCreating.value = false;
+          const p = caCreateProgress.value;
+          caCreateMsgOk.value = p.fail === 0;
+          caCreateMsg.value = p.fail === 0
+            ? `创建完成：${p.ok} 个活动全部成功`
+            : `创建完成：成功 ${p.ok} 个，失败 ${p.fail} 个（可点「重试失败」再试一次）`;
+          showToast(p.fail === 0 ? `已创建 ${p.ok} 个类目活动` : `成功 ${p.ok} 个，失败 ${p.fail} 个`);
+        };
+        const caConfirmCreate = async () => {
+          const items = caConfirmItems.value.slice();
+          caConfirmOpen.value = false;
+          await caRunCreate(items);
+        };
+        const caRetryFailed = async () => {
+          if (caCreating.value || !caFailedItems.value.length) return;
+          const items = caFailedItems.value.map(x => {
+            const copy = { ...x };
+            delete copy.error;
+            return copy;
+          });
+          await caRunCreate(items);
+        };
+        const caExportBulk = async () => {
+          if (caExporting.value) return;
+          const pairs = caSelectedItems.value;
+          if (!pairs.length) { showToast('请先勾选要导出的类目'); return; }
+          caExporting.value = true;
+          try {
+            const items = caBuildItems(pairs);
+            const campaigns = items.map(it => ({
+              parent_sku: it.parent_sku,
+              product_name: it.product_name,
+              campaign_name: it.campaign_name,
+              daily_budget: it.budget,
+              default_bid: it.bid,
+              children: it.children,
+              categories: [{ category_id: it.category_id, bid: it.bid }],
+            }));
+            const res = await fetch('/api/category-ads/export-bulk', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                campaigns,
+                settings: { bidding_strategy: 'Fixed bid', portfolio_id: caPortfolioId.value || '' },
+              }),
+            });
+            if (!res.ok) {
+              const d = await res.json().catch(() => ({}));
+              throw new Error(d.detail || '导出失败');
+            }
+            const blob = res.blob ? await res.blob() : null;
+            if (blob && window.URL && URL.createObjectURL) {
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `amazon_bulk_ads_manual_category_${caStart.value}_${caEnd.value}.xlsx`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              URL.revokeObjectURL(url);
+            }
+            showToast(`已导出 ${campaigns.length} 个类目活动`);
+          } catch (e) {
+            caError.value = (e && e.message) || '导出失败';
+            showToast(caError.value);
+          } finally {
+            caExporting.value = false;
+          }
+        };
+
+        watch([caShopId, caStart, caEnd, caKeyword, caMinQty, caOnlyPositive, caManualFilter, caSortMode],
+              caClearSelection);
+
         const switchTab = async (tab) => {
           activeTab.value = tab;
           if (tab === 'board') {
@@ -9589,6 +10777,18 @@
             if (!dbShops.value.length) await loadDbShops();
             if (!acShopId.value && sortedDbShops.value.length) {
               acShopId.value = String(sortedDbShops.value[0].shop_id);
+            }
+          }
+          if (tab === 'catAds') {
+            if (!dbShops.value.length) await loadDbShops();
+            if (!caShopId.value && sortedDbShops.value.length) {
+              caShopId.value = String(sortedDbShops.value[0].shop_id);
+            }
+            if (caShopId.value && !caRows.value.length) {
+              // 进页面只读本地缓存（with_ads=0），广告状态随后后台补齐
+              await caLoadOverview(0);
+              caLoadPortfolios();
+              caLoadOverview(1);
             }
           }
           if (tab === 'daily') {
@@ -9822,6 +11022,24 @@
           acAutoAdvanced, toggleAcAutoAdvanced,
           acAutoQueue, acAutoInQueue, toggleAcAutoQueue, acBatchCreateAuto,
           acAutoBatchBusy, acAutoBatchProgress, acAutoBatchMsg, clearAdCopySelection,
+          /* 出单驱动 · 手动类目投放 v2.28 */
+          caShopId, caDays, caStart, caEnd, caRows, caCache, caRange, caAds,
+          caLoading, caSyncing, caRefreshingAds, caError, caMsg,
+          caKeyword, caMinQty, caOnlyPositive, caManualFilter, caSortMode,
+          caDefaultBudget, caDefaultBid, caPortfolioId, caPortfolios, caOnlySoldChildren,
+          caSuggest, caSuggestLoading, caRowState, caCatsOf, caCatDeployed, caCatConflict,
+          caCatSelectable, caParentAllSelected, caParentPartial, caParentSelectable,
+          caToggleParent, caToggleAllVisible, caOnNameEdit, caApplyGlobalDefaults,
+          caQtyValue, caAdStatusText, caCatSummary, caFilteredRows, caSelectedItems,
+          caSelectedCatCount, caSelectedParentCount, caSelectedBudget, caAllVisibleSelected,
+          caToggleExpand, caExpandAll, caToggleQtySort, caSetPreset, caApplyCustomRange,
+          caOnShopChange, caLoadOverview, caLoadPortfolios, caSyncSales, caRefreshAds,
+          caFetchSuggestions, caLoadSuggestFor, caOpenSearch, caDoSearch, caAddSearchCat,
+          caSearchOpen, caSearchKeyword, caSearchRows, caSearchTotal, caSearchLoading, caSearchError,
+          caCreating, caCreateProgress, caCreateProgressPct, caCreateResults, caCreateMsg,
+          caCreateMsgOk, caFailedItems, caConfirmOpen, caConfirmItems, caConfirmParents,
+          caConfirmBudget, caOpenConfirm, caConfirmCreate, caRetryFailed, caExportBulk,
+          caExporting, caCookieMismatch, caOnSaleCount, caAsinSourceLabel, caClearSelection,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
