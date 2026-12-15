@@ -383,6 +383,20 @@ def init_db() -> None:
             created_at       TEXT NOT NULL,
             updated_at       TEXT NOT NULL DEFAULT ''
         );
+
+        -- v2.28：出单驱动·手动类目投放的本地出单缓存。
+        -- 按「店铺 + 闭区间」持久化父 SKU / 子 SKU 出单数据，默认读本地，
+        -- 只有用户点「手动更新出单数据」才重新拉赛狐覆盖。
+        CREATE TABLE IF NOT EXISTS category_sales_cache (
+            shop_id      TEXT NOT NULL,
+            start_date   TEXT NOT NULL,
+            end_date     TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            updated_at   TEXT NOT NULL,
+            PRIMARY KEY (shop_id, start_date, end_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_cat_sales_shop
+            ON category_sales_cache(shop_id, updated_at);
         """
     )
     # v2.4：多赛狐账号。店铺归属于哪个账号，用于前端分组和同步范围校验。
@@ -1475,6 +1489,76 @@ def delete_product_category(cat_id: int) -> bool:
     cur = conn.execute("DELETE FROM product_categories WHERE id=?", (int(cat_id),))
     conn.commit()
     return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# 出单驱动·手动类目投放：本地出单缓存（v2.28）
+# ---------------------------------------------------------------------------
+def save_category_sales_cache(
+    shop_id: str, start: str, end: str, payload: Dict[str, Any],
+    updated_at: str = "",
+) -> str:
+    """写入 / 覆盖某店铺某区间的出单缓存，返回写入时间。"""
+    now = updated_at or datetime.now().isoformat(timespec="seconds")
+    conn = get_conn()
+    conn.execute(
+        """
+        INSERT INTO category_sales_cache
+            (shop_id, start_date, end_date, payload_json, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(shop_id, start_date, end_date) DO UPDATE SET
+            payload_json = excluded.payload_json,
+            updated_at   = excluded.updated_at
+        """,
+        (
+            str(shop_id), str(start), str(end),
+            json.dumps(payload or {}, ensure_ascii=False), now,
+        ),
+    )
+    conn.commit()
+    return now
+
+
+def _cat_sales_row(row: Any) -> Optional[Dict[str, Any]]:
+    if not row:
+        return None
+    try:
+        payload = json.loads(row["payload_json"] or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    return {
+        "shop_id": row["shop_id"],
+        "start_date": row["start_date"],
+        "end_date": row["end_date"],
+        "updated_at": row["updated_at"],
+        "payload": payload,
+    }
+
+
+def get_category_sales_cache(
+    shop_id: str, start: str, end: str
+) -> Optional[Dict[str, Any]]:
+    """读某店铺某区间的本地出单缓存；没有返回 None。"""
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT * FROM category_sales_cache "
+        "WHERE shop_id=? AND start_date=? AND end_date=?",
+        (str(shop_id), str(start), str(end)),
+    ).fetchone()
+    return _cat_sales_row(row)
+
+
+def get_latest_category_sales_cache(shop_id: str) -> Optional[Dict[str, Any]]:
+    """取该店铺最近一次更新的缓存（用于提示「上次更新时间 / 统计区间」）。"""
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT * FROM category_sales_cache WHERE shop_id=? "
+        "ORDER BY updated_at DESC LIMIT 1",
+        (str(shop_id),),
+    ).fetchone()
+    return _cat_sales_row(row)
 
 
 # ---------------------------------------------------------------------------
