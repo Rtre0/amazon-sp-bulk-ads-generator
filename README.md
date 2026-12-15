@@ -6,7 +6,7 @@
   <img alt="version" src="https://img.shields.io/badge/version-v2.28.0-2f81f7">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python\&logoColor=white">
   <img alt="vue" src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs\&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-1551%20assertions-success">
+  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-1557%20assertions-success">
 </p>
 
 > **当前版本 v2.28.0 · 2026-12-15**
@@ -471,7 +471,7 @@ Cookie 约 5 天过期，而且服务端**不回传续期凭据**（响应头里
 | --- | --- |
 | 当前版本 | `v2.28.0`（健康检查里可看到版本号） |
 | GitHub 上一版 | `v10.0.0`，2026-10-30，无 tag / 无 Release |
-| 验收测试 | `bash tests/run_all.sh` → **1551 项全过** |
+| 验收测试 | `bash tests/run_all.sh` → **1557 项全过** |
 | 变更记录 | [CHANGELOG.md](CHANGELOG.md) |
 
 > 版本编号说明：`v1 ~ v10` 是早期「Excel 出表」版本线；v2.x 是重构后按功能重新编号的
