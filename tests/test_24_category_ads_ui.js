@@ -43,7 +43,8 @@ const TODAY = (() => {
 
 const BASE_ROWS = [
   {
-    parent_sku: 'ff061', title: '陈列架', raw_title: '陈列架 原题', image_url: '',
+    parent_sku: 'ff061', title: '陈列架', raw_title: '陈列架 原题',
+    image_url: 'https://m.media-amazon.com/images/I/demo.jpg',
     child_count: 3, price: 1200, qty: 12, orders: 9, cancelled: 0, sales_available: true,
     ad_enabled: null, auto_count: null, manual_count: null,
     cat_manual_count: 0, manual_leaves: [],
@@ -295,6 +296,20 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   check('已开手动类目标出数量', parentText[1].includes('手动类目已开 1'), parentText[1]);
   check('客单均价带千分位', parentText[0].includes('1,200'), parentText[0]);
   check('类目概况初始 已选 0 / 共 0', parentText[0].includes('已选 0 / 共 0 个类目'), parentText[0]);
+
+  // 商品图：必须走本地代理 + 懒加载，否则 500+ 行同时请求会把图片代理打满导致整列空白
+  const rowImg = parentRows()[0].querySelector('img');
+  check('商品图走本地图片代理', !!rowImg && String(rowImg.getAttribute('src')).startsWith('/api/image-proxy?u='),
+    rowImg ? rowImg.getAttribute('src') : 'no img');
+  check('商品图懒加载（避免整表同时请求）', !!rowImg && rowImg.getAttribute('loading') === 'lazy',
+    rowImg ? String(rowImg.getAttribute('loading')) : 'no img');
+  check('商品图异步解码', !!rowImg && rowImg.getAttribute('decoding') === 'async');
+  if (rowImg) {
+    rowImg.dispatchEvent(new window.Event('error'));
+    await sleep(40);
+    const afterErr = parentRows()[0].querySelector('img');
+    check('图片加载失败时降级为占位符（不显示破图）', !afterErr, afterErr ? 'img still there' : '');
+  }
 
   console.log('\n[3] 批量拉取建议类目');
   calls.length = 0;

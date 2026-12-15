@@ -1127,8 +1127,9 @@
                     <span v-if="caParentPartial(r)" class="block text-[10px] leading-none text-blue-600 font-bold">−</span>
                   </td>
                   <td class="px-2 py-1.5 text-center">
-                    <img v-if="r.image_url" :src="imgSrc(r.image_url)"
-                         class="w-8 h-8 object-cover rounded border border-slate-200 mx-auto" alt="">
+                    <img v-if="r.image_url && !r._imgError" :src="imgSrc(r.image_url)" :alt="r.parent_sku"
+                         class="w-8 h-8 object-cover rounded border border-slate-200 mx-auto bg-slate-50"
+                         loading="lazy" decoding="async" @error="r._imgError = true">
                     <span v-else class="text-slate-300">—</span>
                   </td>
                   <td class="px-2 py-1.5 whitespace-nowrap">
