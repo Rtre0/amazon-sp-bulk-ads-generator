@@ -1089,7 +1089,13 @@
           <table class="w-full text-xs border-collapse" id="ca-table">
             <thead class="bg-slate-50 sticky top-0 z-10">
               <tr class="text-slate-500">
-                <th class="px-2 py-2 w-8 text-center font-medium" title="展开/折叠">展开</th>
+                <th class="px-1 py-2 w-12 text-center font-medium">
+                  <button @click="caToggleExpandAll" :disabled="!caFilteredRows.length"
+                          class="px-1.5 py-0.5 rounded-md hover:bg-slate-200 text-slate-500 whitespace-nowrap disabled:opacity-40"
+                          :title="caAllExpanded ? '全部折叠' : '一键展开当前筛选出的全部父体'">
+                    {{ caAllExpanded ? '▾' : '▸' }}展开
+                  </button>
+                </th>
                 <th class="px-2 py-2 w-9 text-center font-medium">
                   <input type="checkbox" class="accent-blue-600" :checked="caAllVisibleSelected"
                          @change="caToggleAllVisible($event)" title="全选当前筛选出的父体">
@@ -10305,8 +10311,22 @@
           }
         };
         const caExpandAll = (on) => {
-          caFilteredRows.value.forEach(r => { r._expanded = !!on; });
+          const rows = caFilteredRows.value;
+          if (!rows.length) return;
+          rows.forEach(r => { r._expanded = !!on; });
+          if (!on) return;
+          // 与单行展开一致：展开后自动拉取还没加载过的建议类目
+          const pending = rows
+            .filter(r => {
+              const st = caSuggest.value[r.parent_sku];
+              return !st || (!st.loaded && !st.loading);
+            })
+            .map(r => r.parent_sku);
+          if (pending.length) caLoadSuggestFor(pending, false);
         };
+        const caAllExpanded = computed(() =>
+          caFilteredRows.value.length > 0 && caFilteredRows.value.every(r => r._expanded));
+        const caToggleExpandAll = () => { caExpandAll(!caAllExpanded.value); };
         const caToggleQtySort = () => {
           caSortMode.value = caSortMode.value === 'qty_desc' ? 'qty_asc' : 'qty_desc';
         };
@@ -11033,7 +11053,7 @@
           caToggleParent, caToggleAllVisible, caOnNameEdit, caApplyGlobalDefaults,
           caQtyValue, caAdStatusText, caCatSummary, caFilteredRows, caSelectedItems,
           caSelectedCatCount, caSelectedParentCount, caSelectedBudget, caAllVisibleSelected,
-          caToggleExpand, caExpandAll, caToggleQtySort, caSetPreset, caApplyCustomRange,
+          caToggleExpand, caExpandAll, caAllExpanded, caToggleExpandAll, caToggleQtySort, caSetPreset, caApplyCustomRange,
           caOnShopChange, caLoadOverview, caLoadPortfolios, caSyncSales, caRefreshAds,
           caFetchSuggestions, caLoadSuggestFor, caOpenSearch, caDoSearch, caAddSearchCat,
           caSearchOpen, caSearchKeyword, caSearchRows, caSearchTotal, caSearchLoading, caSearchError,

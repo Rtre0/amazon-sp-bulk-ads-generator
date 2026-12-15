@@ -311,6 +311,27 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     check('图片加载失败时降级为占位符（不显示破图）', !afterErr, afterErr ? 'img still there' : '');
   }
 
+  console.log('\n[2b] 表头一键展开 / 全部折叠');
+  const expandHeadBtn = table.querySelector('thead th:first-child button');
+  check('表头「展开」是可点击按钮', !!expandHeadBtn && expandHeadBtn.textContent.includes('展开'),
+    expandHeadBtn ? expandHeadBtn.textContent.trim() : 'no button');
+  check('初始为未展开状态', vm.caAllExpanded === false);
+  calls.length = 0;
+  expandHeadBtn.click();
+  await sleep(160);
+  check('点表头展开按钮后全部父体都展开', vm.caFilteredRows.every(r => r._expanded),
+    JSON.stringify(vm.caFilteredRows.map(r => [r.parent_sku, r._expanded])));
+  const expandAllCall = calls.find(c => c.url.includes('/suggest'));
+  check('一键展开同时自动拉取未加载的建议类目',
+    !!expandAllCall && (expandAllCall.body.parent_skus || []).length === 3,
+    expandAllCall ? JSON.stringify(expandAllCall.body.parent_skus) : 'no suggest call');
+  check('全部展开后表头提示变为全部折叠', String(expandHeadBtn.getAttribute('title') || '').includes('全部折叠'),
+    String(expandHeadBtn.getAttribute('title') || ''));
+  expandHeadBtn.click();
+  await sleep(60);
+  check('再点一次表头按钮全部折叠', vm.caFilteredRows.every(r => !r._expanded),
+    JSON.stringify(vm.caFilteredRows.map(r => [r.parent_sku, r._expanded])));
+
   console.log('\n[3] 批量拉取建议类目');
   calls.length = 0;
   await vm.caFetchSuggestions();
