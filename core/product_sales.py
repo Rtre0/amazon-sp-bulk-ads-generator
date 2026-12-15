@@ -488,28 +488,11 @@ def fetch_shop_metrics(
     return data
 
 
-def fetch_shop_metrics_range(
-    shop_id: str,
-    start: str,
-    end: str,
-    asin_to_parent: Optional[Dict[str, str]] = None,
-) -> Dict[str, Any]:
-    """拉某店铺在**任意闭区间**内的出单量 / 广告花费（产品总览用）。
-
-    ``no_data`` 为 True 表示赛狐一行都没返回 —— 最常见的原因是**该店铺不在
-    当前登录的赛狐账号下**（多账号场景），而不是「真的零销量」。前端必须把
-    这两种情况区分开：显示「—」而不是「0 单」，否则会误导用户去关一批其实
-    只是没权限的广告。
-
-    ``qty_source`` 说明出单量取自哪里：
-
-    - ``order``  —— 订单接口（默认，下单口径，含未发货，排除取消）
-    - ``report`` —— 订单接口失败时退回报表口径（已发货），会在前端提示
-
-    两个接口并行拉取，区间越长的总耗时按较慢的那个算，而不是相加。
-    """
-    mapping = asin_to_parent if asin_to_parent is not None else db.get_parent_asin_map(shop_id)
-
+def _fetch_raw(
+    shop_id: str, start: str, end: str
+) -> tuple:
+    """并行拉产品分析报表 + 订单列表，返回 ``(rows, orders, order_error, mapping)``。"""
+    mapping = db.get_parent_asin_map(shop_id)
     orders: Optional[List[Dict[str, Any]]] = None
     order_error = ""
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -520,8 +503,21 @@ def fetch_shop_metrics_range(
             orders = f_orders.result()
         except Exception as exc:  # noqa: BLE001 - 订单接口挂了不能影响广告花费
             order_error = str(exc)
+    return rows, orders, order_error, mapping
 
+
+def _assemble_metrics(
+    shop_id: str,
+    start: str,
+    end: str,
+    rows: List[Dict[str, Any]],
+    orders: Optional[List[Dict[str, Any]]],
+    order_error: str,
+    mapping: Dict[str, str],
+) -> Dict[str, Any]:
+    """把报表行 + 订单列表合成父 SKU 指标（``fetch_shop_metrics_range`` 的纯逻辑部分）。"""
     metrics = build_metrics(rows, mapping)
+    order_stats: Dict[str, Any] = {}
     for entry in metrics.values():
         entry["report_qty"] = entry["qty"]
         entry["pending"] = 0
@@ -529,7 +525,6 @@ def fetch_shop_metrics_range(
 
     if orders is None:
         # 订单接口不可用：退回报表口径（已发货），前端会标「口径：已发货」
-        order_stats = {}
         for entry in metrics.values():
             entry["qty_source"] = "report"
     else:
@@ -572,6 +567,98 @@ def fetch_shop_metrics_range(
         "metrics": metrics,
         "summary": summarize(metrics),
     }
+
+
+def build_child_order_metrics(
+    orders: Iterable[Dict[str, Any]],
+) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """把订单明细汇总成**子 SKU / 子 ASIN 维度**的出单量（v2.28）。
+
+    返回 ``{"by_asin": {ASIN: {...}}, "by_msku": {MSKU: {...}}}``，每项含
+    ``qty`` / ``orders`` / ``cancelled``。取消单不计入 ``qty``，只记 ``cancelled``。
+
+    用途：手动类目投放要「取该父体下出单最高的在售子体 ASIN 去请求建议类目」
+    以及「仅挂载有出单的子体」，所以必须把出单量落到具体子体上。
+    """
+    by_asin: Dict[str, Dict[str, int]] = {}
+    by_msku: Dict[str, Dict[str, int]] = {}
+
+    def _entry(bucket: Dict[str, Dict[str, int]], key: str) -> Dict[str, int]:
+        return bucket.setdefault(key, {"qty": 0, "orders": 0, "cancelled": 0})
+
+    for order in orders or []:
+        status = str(order.get("orderStatus") or "").strip().lower()
+        dead = status in _DEAD_STATUS
+        seen_keys: set = set()
+        for item in order.get("orderItemVoList") or []:
+            asin = str(item.get("asin") or "").strip().upper()
+            msku = str(item.get("sellerSku") or item.get("msku") or "").strip().upper()
+            qty = _num(item.get("quantityOrdered"), int)
+            if dead:
+                for kind, key in (("a", asin), ("m", msku)):
+                    if not key or (kind, key) in seen_keys:
+                        continue
+                    seen_keys.add((kind, key))
+                    bucket = by_asin if kind == "a" else by_msku
+                    _entry(bucket, key)["cancelled"] += 1
+                continue
+            for kind, key in (("a", asin), ("m", msku)):
+                if not key or (kind, key) in seen_keys:
+                    continue
+                seen_keys.add((kind, key))
+                bucket = by_asin if kind == "a" else by_msku
+                e = _entry(bucket, key)
+                e["qty"] += qty
+                e["orders"] += 1
+    return {"by_asin": by_asin, "by_msku": by_msku}
+
+
+def fetch_shop_sales_bundle(
+    shop_id: str,
+    start: str,
+    end: str,
+    asin_to_parent: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """拉某店铺任意闭区间的**父体 + 子体**出单数据（v2.28）。
+
+    和 :func:`fetch_shop_metrics_range` 走同一套接口（只多算一份子体维度），
+    供「出单驱动·手动类目投放」本地持久化使用。
+    """
+    rows, orders, order_error, mapping = _fetch_raw(shop_id, start, end)
+    if asin_to_parent is not None:
+        mapping = asin_to_parent
+    data = _assemble_metrics(shop_id, start, end, rows, orders, order_error, mapping)
+    data["children"] = (
+        build_child_order_metrics(orders) if orders is not None else {"by_asin": {}, "by_msku": {}}
+    )
+    data["has_children"] = orders is not None
+    return data
+
+
+def fetch_shop_metrics_range(
+    shop_id: str,
+    start: str,
+    end: str,
+    asin_to_parent: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """拉某店铺在**任意闭区间**内的出单量 / 广告花费（产品总览用）。
+
+    ``no_data`` 为 True 表示赛狐一行都没返回 —— 最常见的原因是**该店铺不在
+    当前登录的赛狐账号下**（多账号场景），而不是「真的零销量」。前端必须把
+    这两种情况区分开：显示「—」而不是「0 单」，否则会误导用户去关一批其实
+    只是没权限的广告。
+
+    ``qty_source`` 说明出单量取自哪里：
+
+    - ``order``  —— 订单接口（默认，下单口径，含未发货，排除取消）
+    - ``report`` —— 订单接口失败时退回报表口径（已发货），会在前端提示
+
+    两个接口并行拉取，区间越长的总耗时按较慢的那个算，而不是相加。
+    """
+    rows, orders, order_error, mapping = _fetch_raw(shop_id, start, end)
+    if asin_to_parent is not None:
+        mapping = asin_to_parent
+    return _assemble_metrics(shop_id, start, end, rows, orders, order_error, mapping)
 
 
 def _span_days(start: str, end: str) -> int:

@@ -1632,6 +1632,93 @@ def fetch_suggested_bid(
     return []
 
 
+def fetch_suggested_categories(
+    shop_id: str,
+    asins: List[str],
+    timeout: int = 30,
+) -> List[Dict[str, Any]]:
+    """分类 -> 建议（v2.28）。
+
+    对应接口：``POST spTarget/suggestCategoryByAsin``（JSON）
+    入参 ``{shopId, asinList: [ASIN, ...]}``，实测返回::
+
+        {"code": 0, "data": [{"id": "251692011", "name": "手動ロースター",
+                              "path": "/ホーム＆キッチン/.../手動ロースター"}]}
+
+    即赛狐「设置商品投放 → 分类 → 建议」面板背后的接口。
+    建议一次只传 1 个 ASIN（调用方按父体选出的代表子体），方便把结果
+    精确归到父体上，也避免单次请求过大被限流。
+    """
+    asin_list = []
+    for a in asins or []:
+        s = str(a or "").strip().upper()
+        if s and s not in asin_list:
+            asin_list.append(s)
+    if not asin_list:
+        return []
+    resp = post_json(
+        "spTarget/suggestCategoryByAsin",
+        {"shopId": str(shop_id or ""), "asinList": asin_list},
+        timeout=timeout,
+    )
+    data = resp.get("data")
+    if isinstance(data, dict):
+        for key in ("rows", "list", "records", "categories"):
+            if isinstance(data.get(key), list):
+                data = data[key]
+                break
+    if not isinstance(data, list):
+        return []
+    return [r for r in data if isinstance(r, dict)]
+
+
+def search_categories(
+    shop_id: str,
+    keyword: str,
+    marketplace_id: str = JP_MARKETPLACE_ID,
+    page_no: int = 1,
+    page_size: int = 20,
+    timeout: int = 30,
+) -> Dict[str, Any]:
+    """分类 -> 搜索（v2.28）。
+
+    对应接口：``POST cpc/targetCategory/searchCategoriesByKeyword``（form）
+    入参 ``{pageNo, pageSize, shopId, marketplaceId, keyword}``，
+    返回 ``{pageNo, pageSize, totalPage, totalSize, rows:[{id, path, name}]}``。
+    这是赛狐「商品投放 → 分类 → 搜索」面板背后的接口，用于在系统建议之外
+    手动补充类目。
+    """
+    kw = str(keyword or "").strip()
+    if not kw:
+        return {"rows": [], "total": 0, "page_no": int(page_no or 1)}
+    body = {
+        "pageNo": int(page_no or 1),
+        "pageSize": int(page_size or 20),
+        "shopId": str(shop_id or ""),
+        "marketplaceId": str(marketplace_id or JP_MARKETPLACE_ID),
+        "keyword": kw,
+    }
+    resp = post_form(
+        GW_CPC + "/cpc/targetCategory/searchCategoriesByKeyword",
+        body,
+        timeout=timeout,
+    )
+    data = resp.get("data") or {}
+    rows: List[Dict[str, Any]] = []
+    total = 0
+    if isinstance(data, dict):
+        rows = data.get("rows") or []
+        total = int(data.get("totalSize") or data.get("total") or len(rows))
+    elif isinstance(data, list):
+        rows = data
+        total = len(rows)
+    return {
+        "rows": [r for r in rows if isinstance(r, dict)],
+        "total": total,
+        "page_no": int(data.get("pageNo") or page_no) if isinstance(data, dict) else int(page_no or 1),
+    }
+
+
 # ---------------------------------------------------------------------------
 # SP 广告创建接口（sellfox_sp_create_api.md 第 2 节）
 # ---------------------------------------------------------------------------

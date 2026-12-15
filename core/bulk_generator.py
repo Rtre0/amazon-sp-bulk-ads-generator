@@ -167,6 +167,9 @@ AUTO_TARGETING = ["close-match", "loose-match", "substitutes", "complements"]
 # 手动广告「ASIN 商品投放」的官方表达式：asin="B0XXXXXXXX"
 # 与自动投放的 4 组裸受控值不同，但同样是亚马逊认可的合法值。
 MANUAL_ASIN_EXPR_RE = re.compile(r'^asin="[A-Z0-9]{10}"$', re.IGNORECASE)
+# 手动广告「类目投放」的官方表达式（v2.28）：category="<browseNodeId>"
+# 赛狐分类建议 / 搜索接口返回的 id 即亚马逊类目节点号（纯数字）。
+MANUAL_CATEGORY_EXPR_RE = re.compile(r'^category="\d+"$')
 _ASIN_CODE_RE = re.compile(r"^[A-Z0-9]{10}$")
 
 
@@ -470,18 +473,20 @@ def _validate_output(df: "pd.DataFrame") -> None:
                 f"{blank_rows} 行 Product Targeting 的「{TARGETING_EXPR_COLUMN}」为空"
                 "（亚马逊会报「以下列缺少值」）"
             )
-        # 自动投放 = 4 组裸受控值；手动广告 = asin="B0XXXXXXXX" 商品投放
+        # 自动投放 = 4 组裸受控值；手动广告 = asin="B0XXXXXXXX" 商品投放，
+        # 或 category="<类目节点ID>" 类目投放（v2.28）
         bad_expr = sorted({
             str(v).strip() for v in expr.dropna()
             if str(v).strip()
             and str(v).strip() not in AUTO_TARGETING
             and not MANUAL_ASIN_EXPR_RE.match(str(v).strip())
+            and not MANUAL_CATEGORY_EXPR_RE.match(str(v).strip())
         })
         if bad_expr:
             problems.append(
                 f"Product Targeting 的「{TARGETING_EXPR_COLUMN}」必须是裸受控值 "
-                f"{AUTO_TARGETING} 或手动 ASIN 表达式 "
-                + 'asin="B0XXXXXXXX"，发现：' + str(bad_expr)
+                f"{AUTO_TARGETING}、手动 ASIN 表达式 asin=\"B0XXXXXXXX\" 或"
+                "类目表达式 category=\"<类目ID>\"，发现：" + str(bad_expr)
             )
         # 投放行不得携带关键词字段
         if "关键词文本" in df.columns:
@@ -688,9 +693,24 @@ def generate_manual_keyword_bulk(
                         for x in (item.get("asins") or []))
             if _ASIN_CODE_RE.match(a)
         ))
+        # 手动类目投放（v2.28）：每条类目生成一行 Product Targeting，
+        # 表达式 category="<类目节点ID>"，竞价优先取该类目自己的 bid。
+        valid_categories: List[Dict[str, Any]] = []
+        _seen_cat: set = set()
+        for cat in item.get("categories") or []:
+            if isinstance(cat, dict):
+                cid = str(cat.get("category_id") or cat.get("categoryId") or cat.get("id") or "").strip()
+                cbid = cat.get("bid")
+            else:
+                cid = str(cat or "").strip()
+                cbid = None
+            if not cid or not cid.isdigit() or cid in _seen_cat:
+                continue
+            _seen_cat.add(cid)
+            valid_categories.append({"category_id": cid, "bid": cbid})
         if not children:
             continue
-        if not keywords and not valid_asins:
+        if not keywords and not valid_asins and not valid_categories:
             continue
 
         campaign_id, ad_group_id = id_plan[idx]
@@ -792,6 +812,22 @@ def generate_manual_keyword_bulk(
                 "竞价": asin_bid,
                 TARGETING_EXPR_COLUMN: f'asin="{asin}"',
                 "ASIN": asin,  # 辅助列，仅供人工复核
+            })
+
+        # 7. Product Targeting 行（手动类目投放，v2.28）
+        #    亚马逊 Bulk 的类目投放表达式为 category="<类目节点ID>"；
+        #    1 条类目对应 1 个独立活动时，每个活动只会有一行。
+        for cat in valid_categories:
+            cat_bid = _to_float(cat.get("bid", default_bid), default_bid)
+            rows.append({
+                "产品": "Sponsored Products",
+                "实体层级": "Product Targeting",
+                "操作": "Create",
+                "广告活动编号": campaign_id,
+                "广告组编号": ad_group_id,
+                "状态": "enabled",
+                "竞价": cat_bid,
+                TARGETING_EXPR_COLUMN: f'category="{cat["category_id"]}"',
             })
 
     output_df = pd.DataFrame(rows)
