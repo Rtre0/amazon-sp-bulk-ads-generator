@@ -371,6 +371,54 @@ check("一键开广告店铺不存在直接 404",
       http_status(f"{API}/api/ad-copy/create-auto-ad",
                   {"shop_id": "__not_exist__", "parent_sku": "rs175"}) == 404)
 
+# ---------------- v2.29 运行日志与操作审计 ----------------
+print("\n[14] /api/logs/*（运行日志与操作审计）")
+with urllib.request.urlopen(f"{API}/api/logs/erp-stats?minutes=10&limit=5", timeout=30) as r:
+    d_stats = json.loads(r.read().decode("utf-8"))
+check("请求统计接口可用", r.status == 200 and d_stats.get("ok") is True
+      and "peak_inflight" in d_stats and "recent_calls" in d_stats)
+with urllib.request.urlopen(f"{API}/api/logs/files", timeout=30) as r:
+    d_files = json.loads(r.read().decode("utf-8"))
+check("日志文件列表可用", r.status == 200 and d_files.get("ok") is True
+      and isinstance(d_files.get("files"), list))
+check("已生成当天日志文件", any(str(f.get("name", "")).startswith("app-") for f in (d_files.get("files") or [])),
+      str([f.get("name") for f in (d_files.get("files") or [])][:2]))
+with urllib.request.urlopen(f"{API}/api/logs/audit?limit=5", timeout=30) as r:
+    d_audit = json.loads(r.read().decode("utf-8"))
+check("操作审计接口可用", r.status == 200 and d_audit.get("ok") is True
+      and isinstance(d_audit.get("rows"), list))
+try:
+    urllib.request.urlopen(f"{API}/api/logs/download?file=../etc/passwd", timeout=30)
+    bad_ok = False
+except urllib.error.HTTPError as exc:
+    bad_ok = exc.code == 404
+check("下载接口拒绝非法文件名（404）", bad_ok)
+if d_files.get("files"):
+    fn = d_files["files"][0]["name"]
+    with urllib.request.urlopen(
+        f"{API}/api/logs/tail?file={urllib.parse.quote(fn)}&lines=20", timeout=30
+    ) as r:
+        d_tail = json.loads(r.read().decode("utf-8"))
+    check("日志尾部接口可用", r.status == 200 and d_tail.get("ok") is True
+          and isinstance(d_tail.get("lines"), list))
+    with urllib.request.urlopen(
+        f"{API}/api/logs/download?file={urllib.parse.quote(fn)}", timeout=30
+    ) as r:
+        dl_len = len(r.read())
+    check("下载日志文件可用", r.status == 200 and dl_len > 0, f"{dl_len} 字节")
+# 写操作应自动落审计（故意触发 422 的注册请求）
+try:
+    post_json(f"{API}/api/shops/register", {})
+except urllib.error.HTTPError:
+    pass
+with urllib.request.urlopen(
+    f"{API}/api/logs/audit?limit=20&action={urllib.parse.quote('注册店铺')}", timeout=30
+) as r:
+    d_after = json.loads(r.read().decode("utf-8"))
+rows_after = d_after.get("rows") or []
+check("写操作自动落操作审计（失败也记）", any(x.get("result") == "fail" for x in rows_after),
+      str([(x.get("action"), x.get("result")) for x in rows_after[:2]]))
+
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
 print("=" * 78)

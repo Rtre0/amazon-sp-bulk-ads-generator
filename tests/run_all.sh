@@ -70,7 +70,7 @@ run_js () {
 }
 
 echo "==================================================================="
-echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.28.0)"
+echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.29.0)"
 echo "==================================================================="
 
 for f in tests/test_1_noun_matching.py tests/test_2_end_to_end.py \
@@ -82,7 +82,8 @@ for f in tests/test_1_noun_matching.py tests/test_2_end_to_end.py \
          tests/test_15_asin_fallback.py tests/test_16_product_category.py \
          tests/test_17_ad_copy.py tests/test_18_product_board.py \
          tests/test_19_portfolio_rename.py tests/test_21_cookie_keepalive.py \
-         tests/test_22_multi_account_login.py tests/test_23_category_ads.py; do
+         tests/test_22_multi_account_login.py tests/test_23_category_ads.py \
+         tests/test_25_app_log.py; do
   run_py "$f"
 done
 
@@ -90,10 +91,12 @@ if [ -d "$NODE_MODULES/jsdom" ] && [ -f tests/_vendor/vue.global.prod.js ]; then
   run_js tests/test_6_frontend_refresh.js
   run_js tests/test_20_rename_ui.js
   run_js tests/test_24_category_ads_ui.js
+  run_js tests/test_26_logs_ui.js
 else
   printf '%-46s %s\n' "test_6_frontend_refresh.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
   printf '%-46s %s\n' "test_20_rename_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
   printf '%-46s %s\n' "test_24_category_ads_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
+  printf '%-46s %s\n' "test_26_logs_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
 fi
 
 echo "-------------------------------------------------------------------"
