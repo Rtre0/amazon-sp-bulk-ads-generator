@@ -139,6 +139,13 @@
           </svg>
           同步与设置
         </button>
+        <button @click="switchTab('logs')" :class="['seg-item', { 'is-active': activeTab === 'logs' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M3 2.4h7v8.2H3z"></path>
+            <path d="M4.6 4.4h3.8M4.6 6.5h3.8M4.6 8.6h2.4"></path>
+          </svg>
+          运行日志
+        </button>
       </div>
     </nav>
 
@@ -3898,6 +3905,214 @@
         「预留(推算)」= 期初 + 本期净收入 − 应转账，赛狐不直接返回这个字段；负数表示这期没转出、余额结转下期。
         进行中的结算单算不出预留，显示「—」。
       </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ============ TAB：运行日志与操作记录（v2.29） ========== -->
+    <!-- ========================================================= -->
+    <div v-show="activeTab === 'logs'" class="space-y-4" id="logs-page">
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="seg-track">
+            <button @click="lgSwitchView('diag')" :class="['seg-item', { 'is-active': lgView === 'diag' }]">请求与登录态诊断</button>
+            <button @click="lgSwitchView('audit')" :class="['seg-item', { 'is-active': lgView === 'audit' }]">操作记录</button>
+            <button @click="lgSwitchView('file')" :class="['seg-item', { 'is-active': lgView === 'file' }]">运行日志文件</button>
+          </div>
+          <span class="flex-1"></span>
+          <button @click="lgRefresh" :disabled="lgLoading"
+                  class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg">
+            {{ lgLoading ? '读取中…' : '刷新' }}
+          </button>
+        </div>
+        <p v-if="lgError" class="mt-2 text-xs text-rose-600">{{ lgError }}</p>
+      </section>
+
+      <!-- 请求与登录态诊断 -->
+      <template v-if="lgView === 'diag'">
+        <section class="grid grid-cols-2 md:grid-cols-6 gap-2">
+          <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-[11px] text-slate-400">今日接口请求</div>
+            <div class="text-xl font-bold text-slate-800 tabular-nums">{{ lgStats.today_total || 0 }}</div>
+          </div>
+          <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-[11px] text-slate-400">近 1 分钟请求</div>
+            <div class="text-xl font-bold text-slate-800 tabular-nums">{{ lgStats.last_1m || 0 }}</div>
+          </div>
+          <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-[11px] text-slate-400">近 5 分钟请求</div>
+            <div class="text-xl font-bold text-slate-800 tabular-nums">{{ lgStats.last_5m || 0 }}</div>
+          </div>
+          <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-[11px] text-slate-400">当前并发</div>
+            <div class="text-xl font-bold text-slate-800 tabular-nums">{{ lgStats.current_inflight || 0 }}</div>
+          </div>
+          <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-[11px] text-slate-400">并发峰值</div>
+            <div class="text-xl font-bold text-slate-800 tabular-nums">{{ lgStats.peak_inflight || 0 }}</div>
+          </div>
+          <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+            <div class="text-[11px] text-slate-400">登录态失效次数</div>
+            <div class="text-xl font-bold tabular-nums" :class="Number(lgStats.auth_fail_total || 0) > 0 ? 'text-rose-600' : 'text-slate-800'">{{ lgStats.auth_fail_total || 0 }}</div>
+          </div>
+        </section>
+        <p class="text-[11px] text-slate-400 leading-5">
+          这里统计本程序对外部 ERP 接口的调用。登录态失效时会记录「失效前 10 秒 / 60 秒 / 5 分钟请求数」与并发峰值，
+          用来判断是不是请求过多过快导致；如果请求量不高、而且多个账号在同一时间段一起失效，通常是服务端固定有效期到了。
+        </p>
+        <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-3 py-2 border-b border-slate-100 text-xs font-semibold text-slate-700">登录态失效事件（最近 50 条）</div>
+          <div v-if="!(lgStats.recent_auth_events || []).length" class="px-3 py-4 text-xs text-slate-400">还没有捕获到登录态失效事件</div>
+          <div v-else class="overflow-auto">
+            <table class="w-full text-xs" id="lg-auth-table">
+              <thead class="bg-slate-50 text-slate-500">
+                <tr>
+                  <th class="px-2 py-1.5 text-left font-medium">时间</th>
+                  <th class="px-2 py-1.5 text-left font-medium">账号</th>
+                  <th class="px-2 py-1.5 text-left font-medium">接口</th>
+                  <th class="px-2 py-1.5 text-right font-medium">返回码</th>
+                  <th class="px-2 py-1.5 text-right font-medium">前 10 秒请求</th>
+                  <th class="px-2 py-1.5 text-right font-medium">前 60 秒请求</th>
+                  <th class="px-2 py-1.5 text-right font-medium">并发峰值</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(ev, idx) in lgStats.recent_auth_events" :key="'lga' + idx" class="border-t border-slate-100">
+                  <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ ev.at }}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">{{ ev.account_id || '—' }}</td>
+                  <td class="px-2 py-1.5 text-slate-500 break-all">{{ ev.endpoint }}</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums text-rose-600 font-semibold">{{ ev.code }}</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">{{ ev.last_10s != null ? ev.last_10s : '—' }}</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">{{ ev.last_60s != null ? ev.last_60s : '—' }}</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">{{ ev.peak_inflight != null ? ev.peak_inflight : '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-3 py-2 border-b border-slate-100 text-xs font-semibold text-slate-700">最近 ERP 接口调用（最多 100 条）</div>
+          <div v-if="!(lgStats.recent_calls || []).length" class="px-3 py-4 text-xs text-slate-400">本次启动以来还没有接口调用记录</div>
+          <div v-else class="overflow-auto" style="max-height: 420px">
+            <table class="w-full text-xs" id="lg-calls-table">
+              <thead class="bg-slate-50 text-slate-500 sticky top-0">
+                <tr>
+                  <th class="px-2 py-1.5 text-left font-medium">时间</th>
+                  <th class="px-2 py-1.5 text-left font-medium">账号</th>
+                  <th class="px-2 py-1.5 text-left font-medium">接口</th>
+                  <th class="px-2 py-1.5 text-center font-medium">结果</th>
+                  <th class="px-2 py-1.5 text-right font-medium">耗时</th>
+                  <th class="px-2 py-1.5 text-right font-medium">并发</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(c, idx) in lgStats.recent_calls" :key="'lgc' + idx" class="border-t border-slate-100">
+                  <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ c.at }}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">{{ c.account_id || '—' }}</td>
+                  <td class="px-2 py-1.5 text-slate-500 break-all">{{ c.endpoint }}</td>
+                  <td class="px-2 py-1.5 text-center">
+                    <span v-if="c.auth_fail" class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">登录失效</span>
+                    <span v-else-if="!c.ok" class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">失败</span>
+                    <span v-else class="text-emerald-600">正常</span>
+                  </td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">{{ c.latency_ms }}ms</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">{{ c.inflight }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </template>
+
+      <!-- 操作记录 -->
+      <template v-if="lgView === 'audit'">
+        <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <input v-model="lgAuditKeyword" @keyup.enter="lgLoadAudit" type="search" placeholder="搜索动作 / 信息 / 对象"
+                   class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <input v-model="lgAuditShop" type="search" placeholder="店铺 ID"
+                   class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white w-[120px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <select v-model="lgAuditResult" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+              <option value="">全部结果</option>
+              <option value="ok">成功</option>
+              <option value="fail">失败</option>
+            </select>
+            <input v-model="lgAuditStart" type="date" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+            <span class="text-xs text-slate-400">~</span>
+            <input v-model="lgAuditEnd" type="date" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+            <button @click="lgLoadAudit" :disabled="lgAuditLoading"
+                    class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold rounded-lg">
+              {{ lgAuditLoading ? '查询中…' : '查询' }}
+            </button>
+            <button @click="lgExportAuditCsv" :disabled="!lgAuditRows.length"
+                    class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg">导出 CSV</button>
+          </div>
+        </section>
+        <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div v-if="!lgAuditRows.length" class="px-3 py-6 text-center text-xs text-slate-400">暂无操作记录</div>
+          <div v-else class="overflow-auto" style="max-height: calc(100vh - 340px)">
+            <table class="w-full text-xs" id="lg-audit-table">
+              <thead class="bg-slate-50 text-slate-500 sticky top-0 z-10">
+                <tr>
+                  <th class="px-2 py-2 text-left font-medium whitespace-nowrap">时间</th>
+                  <th class="px-2 py-2 text-left font-medium whitespace-nowrap">动作</th>
+                  <th class="px-2 py-2 text-left font-medium whitespace-nowrap">店铺</th>
+                  <th class="px-2 py-2 text-left font-medium whitespace-nowrap">账号</th>
+                  <th class="px-2 py-2 text-left font-medium whitespace-nowrap">对象</th>
+                  <th class="px-2 py-2 text-center font-medium whitespace-nowrap">结果</th>
+                  <th class="px-2 py-2 text-left font-medium">信息</th>
+                  <th class="px-2 py-2 text-right font-medium whitespace-nowrap">耗时</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in lgAuditRows" :key="'lgr' + row.id" class="border-t border-slate-100">
+                  <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ row.created_at }}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap font-medium text-slate-700">{{ row.action }}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">{{ row.shop_id || '—' }}</td>
+                  <td class="px-2 py-1.5 whitespace-nowrap">{{ row.account_id || '—' }}</td>
+                  <td class="px-2 py-1.5 text-slate-500 break-all">{{ row.target || '—' }}</td>
+                  <td class="px-2 py-1.5 text-center">
+                    <span v-if="row.result === 'ok'" class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">成功</span>
+                    <span v-else class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">失败</span>
+                  </td>
+                  <td class="px-2 py-1.5 text-slate-500 break-all">{{ row.message || '—' }}</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums text-slate-500">{{ row.elapsed_ms ? row.elapsed_ms + 'ms' : '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </template>
+
+      <!-- 运行日志文件 -->
+      <template v-if="lgView === 'file'">
+        <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <select v-model="lgFile" @change="lgLoadTail" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white min-w-[220px]">
+              <option v-if="!lgFiles.length" value="">暂无日志文件</option>
+              <option v-for="f in lgFiles" :key="f.name" :value="f.name">{{ f.name }}（{{ f.size_kb }} KB）</option>
+            </select>
+            <select v-model="lgTailLevel" @change="lgLoadTail" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+              <option value="">全部级别</option>
+              <option value="ERROR">ERROR</option>
+              <option value="WARNING">WARNING</option>
+              <option value="INFO">INFO</option>
+            </select>
+            <input v-model="lgTailKeyword" @keyup.enter="lgLoadTail" type="search" placeholder="关键词过滤"
+                   class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white w-[180px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button @click="lgLoadTail" :disabled="lgTailLoading || !lgFile"
+                    class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 disabled:opacity-40 text-slate-600 text-xs font-medium rounded-lg">
+              {{ lgTailLoading ? '读取中…' : '查看' }}
+            </button>
+            <a v-if="lgFile" :href="'/api/logs/download?file=' + encodeURIComponent(lgFile)" target="_blank" rel="noopener"
+               class="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs font-medium rounded-lg">下载文件</a>
+            <span v-if="lgTailLines.length" class="text-[11px] text-slate-400">显示最近 {{ lgTailLines.length }} 行（匹配 {{ lgTailTotal }} 行）</span>
+          </div>
+        </section>
+        <section class="bg-slate-900 text-slate-100 rounded-xl p-3 overflow-auto font-mono text-[11px] leading-5" style="max-height: calc(100vh - 340px)">
+          <div v-if="!lgTailLines.length" class="text-slate-400">暂无日志内容</div>
+          <div v-for="(ln, idx) in lgTailLines" :key="'lgl' + idx" class="whitespace-pre-wrap break-all">{{ ln }}</div>
+        </section>
+      </template>
     </div>
 
     <!-- ========================================================= -->
@@ -10772,6 +10987,133 @@
         watch([caShopId, caStart, caEnd, caKeyword, caMinQty, caOnlyPositive, caManualFilter, caSortMode],
               caClearSelection);
 
+        // ---- 运行日志与操作记录（v2.29） ----
+        const lgView = ref('diag');
+        const lgLoading = ref(false);
+        const lgError = ref('');
+        const lgStats = ref({});
+        const lgAuditRows = ref([]);
+        const lgAuditLoading = ref(false);
+        const lgAuditShop = ref('');
+        const lgAuditAction = ref('');
+        const lgAuditResult = ref('');
+        const lgAuditKeyword = ref('');
+        const lgAuditStart = ref('');
+        const lgAuditEnd = ref('');
+        const lgFiles = ref([]);
+        const lgFile = ref('');
+        const lgTailLevel = ref('');
+        const lgTailKeyword = ref('');
+        const lgTailLines = ref([]);
+        const lgTailTotal = ref(0);
+        const lgTailLoading = ref(false);
+
+        const lgLoadStats = async () => {
+          try {
+            const res = await fetch('/api/logs/erp-stats?minutes=60&limit=100');
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.ok === false) throw new Error(d.detail || d.error || '读取请求统计失败');
+            lgStats.value = d;
+            lgError.value = '';
+          } catch (e) {
+            lgError.value = (e && e.message) || '读取请求统计失败';
+          }
+        };
+        const lgLoadAudit = async () => {
+          lgAuditLoading.value = true;
+          try {
+            const qs = new URLSearchParams({ limit: '200' });
+            if (lgAuditShop.value.trim()) qs.set('shop_id', lgAuditShop.value.trim());
+            if (lgAuditAction.value.trim()) qs.set('action', lgAuditAction.value.trim());
+            if (lgAuditResult.value) qs.set('result', lgAuditResult.value);
+            if (lgAuditKeyword.value.trim()) qs.set('keyword', lgAuditKeyword.value.trim());
+            if (lgAuditStart.value) qs.set('start', lgAuditStart.value);
+            if (lgAuditEnd.value) qs.set('end', lgAuditEnd.value);
+            const res = await fetch(`/api/logs/audit?${qs.toString()}`);
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.ok === false) throw new Error(d.detail || d.error || '读取操作记录失败');
+            lgAuditRows.value = d.rows || [];
+            lgError.value = '';
+          } catch (e) {
+            lgAuditRows.value = [];
+            lgError.value = (e && e.message) || '读取操作记录失败';
+          } finally {
+            lgAuditLoading.value = false;
+          }
+        };
+        const lgLoadTail = async () => {
+          if (!lgFile.value) { lgTailLines.value = []; lgTailTotal.value = 0; return; }
+          lgTailLoading.value = true;
+          try {
+            const qs = new URLSearchParams({ file: lgFile.value, lines: '300' });
+            if (lgTailLevel.value) qs.set('level', lgTailLevel.value);
+            if (lgTailKeyword.value.trim()) qs.set('keyword', lgTailKeyword.value.trim());
+            const res = await fetch(`/api/logs/tail?${qs.toString()}`);
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.ok === false) throw new Error(d.detail || d.error || '读取日志失败');
+            lgTailLines.value = d.lines || [];
+            lgTailTotal.value = Number(d.total || 0);
+            lgError.value = '';
+          } catch (e) {
+            lgTailLines.value = [];
+            lgTailTotal.value = 0;
+            lgError.value = (e && e.message) || '读取日志失败';
+          } finally {
+            lgTailLoading.value = false;
+          }
+        };
+        const lgLoadFiles = async () => {
+          try {
+            const res = await fetch('/api/logs/files');
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.ok === false) throw new Error(d.detail || d.error || '读取日志文件失败');
+            lgFiles.value = d.files || [];
+            if (!lgFile.value || !lgFiles.value.some(f => f.name === lgFile.value)) {
+              lgFile.value = lgFiles.value.length ? lgFiles.value[0].name : '';
+            }
+            if (lgFile.value) await lgLoadTail();
+            lgError.value = '';
+          } catch (e) {
+            lgFiles.value = [];
+            lgError.value = (e && e.message) || '读取日志文件失败';
+          }
+        };
+        const lgRefresh = async () => {
+          lgLoading.value = true;
+          lgError.value = '';
+          try {
+            if (lgView.value === 'diag') await lgLoadStats();
+            else if (lgView.value === 'audit') await lgLoadAudit();
+            else await lgLoadFiles();
+          } finally {
+            lgLoading.value = false;
+          }
+        };
+        const lgSwitchView = async (v) => {
+          lgView.value = v;
+          await lgRefresh();
+        };
+        const lgExportAuditCsv = () => {
+          const rows = lgAuditRows.value || [];
+          if (!rows.length) { showToast('没有可导出的操作记录'); return; }
+          const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+          const header = ['时间', '动作', '店铺', '账号', '对象', '结果', '信息', '耗时(ms)', '来源'];
+          const lines = [header.map(esc).join(',')];
+          rows.forEach(r => lines.push([
+            r.created_at, r.action, r.shop_id, r.account_id, r.target,
+            r.result, r.message, r.elapsed_ms, r.source,
+          ].map(esc).join(',')));
+          const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `操作记录_${new Date().toISOString().slice(0, 10)}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        };
+
         const switchTab = async (tab) => {
           activeTab.value = tab;
           if (tab === 'board') {
@@ -10811,6 +11153,9 @@
               caLoadPortfolios();
               caLoadOverview(1);
             }
+          }
+          if (tab === 'logs') {
+            await lgRefresh();
           }
           if (tab === 'daily') {
             await loadDailyTable();
@@ -11061,6 +11406,11 @@
           caCreateMsgOk, caFailedItems, caConfirmOpen, caConfirmItems, caConfirmParents,
           caConfirmBudget, caOpenConfirm, caConfirmCreate, caRetryFailed, caExportBulk,
           caExporting, caCookieMismatch, caOnSaleCount, caAsinSourceLabel, caClearSelection,
+          /* 运行日志与操作记录 v2.29 */
+          lgView, lgLoading, lgError, lgStats, lgAuditRows, lgAuditLoading, lgAuditShop,
+          lgAuditAction, lgAuditResult, lgAuditKeyword, lgAuditStart, lgAuditEnd,
+          lgFiles, lgFile, lgTailLevel, lgTailKeyword, lgTailLines, lgTailTotal, lgTailLoading,
+          lgLoadStats, lgLoadAudit, lgLoadFiles, lgLoadTail, lgRefresh, lgSwitchView, lgExportAuditCsv,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };

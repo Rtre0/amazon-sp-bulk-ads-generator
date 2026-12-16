@@ -42,7 +42,7 @@ import uuid
 import webbrowser
 from typing import Any, Dict, List, Optional, Set
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -52,6 +52,7 @@ from core.bulk_generator import generate_bulk_excel, generate_manual_keyword_bul
 from core.parser import parse_sellfox_excel_multi_shop
 from core.translator import noun_matcher
 from core import ad_coverage
+from core import app_log
 from core import ad_copy as adc
 from core import ad_copy_store as adcs
 from core import category_ads as cat_ads
@@ -73,7 +74,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.28.0"
+__version__ = "2.29.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -82,6 +83,30 @@ app = FastAPI(
 )
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.middleware("http")
+async def _log_requests(request: Request, call_next):
+    """记录接口耗时/异常；写操作自动落一条操作审计。"""
+    path = request.url.path
+    started = time.time()
+    status_code = 500
+    failed = False
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    except Exception as exc:  # noqa: BLE001
+        failed = True
+        app_log.log_exception("api", f"未处理异常 {request.method} {path}", exc)
+        raise
+    finally:
+        if not failed and path.startswith("/api/"):
+            elapsed_ms = int((time.time() - started) * 1000)
+            app_log.record_http(
+                request.method, path, status_code, elapsed_ms,
+                str(request.url.query or ""),
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -4394,6 +4419,52 @@ def category_ads_refresh_ads(req: CategoryAdsRefreshAdsRequest):
 
 
 # ===========================================================================
+# 运行日志与操作审计（v2.29）
+# ===========================================================================
+@app.get("/api/logs/erp-stats")
+def logs_erp_stats(minutes: int = 60, limit: int = 100):
+    """外部 ERP 请求速率 / 并发 / 登录态失效事件（诊断用）。"""
+    try:
+        return app_log.erp_stats(minutes=minutes, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
+@app.get("/api/logs/audit")
+def logs_audit(limit: int = 200, shop_id: str = "", action: str = "", result: str = "",
+               keyword: str = "", start: str = "", end: str = ""):
+    """操作审计记录（新的在前）。"""
+    rows = app_log.list_audits(
+        limit=limit, shop_id=shop_id.strip(), action=action.strip(),
+        result=result.strip(), keyword=keyword.strip(),
+        start=start.strip(), end=end.strip(),
+    )
+    return {"ok": True, "rows": rows, "count": len(rows)}
+
+
+@app.get("/api/logs/files")
+def logs_files():
+    """列出数据目录下的运行日志文件。"""
+    return {"ok": True, "files": app_log.list_log_files()}
+
+
+@app.get("/api/logs/tail")
+def logs_tail(file: str = "", lines: int = 300, level: str = "", keyword: str = ""):
+    """查看某个日志文件末尾若干行（可按级别/关键词过滤）。"""
+    return app_log.tail_log(file, lines=lines, level=level, keyword=keyword)
+
+
+@app.get("/api/logs/download")
+def logs_download(file: str = ""):
+    """下载日志文件（文件名白名单校验，防目录穿越）。"""
+    p = app_log.log_file_path(file)
+    if not p:
+        raise HTTPException(status_code=404, detail="日志文件不存在")
+    return FileResponse(p, media_type="text/plain; charset=utf-8",
+                        filename=os.path.basename(p))
+
+
+# ===========================================================================
 # 启动
 # ===========================================================================
 def _open_browser(url: str) -> None:
@@ -4406,6 +4477,9 @@ def _open_browser(url: str) -> None:
 @app.on_event("startup")
 def _on_startup():
     """应用启动时初始化数据库和调度器。"""
+    app_log.setup_logging()
+    app_log.ensure_schema()
+    app_log.log("INFO", "app", f"服务启动 v{__version__} 数据目录={paths.HOME_DIR}")
     db.init_db()
     adcs.ensure_schema()
     shop_daily.ensure_table()
@@ -4414,6 +4488,7 @@ def _on_startup():
     try:
         ka.start()
     except Exception as exc:  # noqa: BLE001 —— 巡检起不来不能挡住整个服务
+        app_log.log_exception("app", "登录态巡检启动失败", exc)
         print(f"  [警告] 登录态巡检启动失败：{exc}")
 
 
@@ -4422,6 +4497,7 @@ def _on_shutdown():
     """应用关闭时停止调度器与巡检。"""
     scheduler.stop_scheduler()
     ka.stop()
+    app_log.log("INFO", "app", f"服务关闭 v{__version__}")
 
 
 if __name__ == "__main__":
