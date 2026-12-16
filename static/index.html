@@ -707,6 +707,92 @@
           <span v-if="boardGeneratedAt">数据时间：{{ boardGeneratedAt }}<template v-if="boardCached"> · 本地缓存</template></span>
         </div>
       </section>
+
+      <!-- 开自动广告设置弹窗（v2.30）：默认竞价取近一年自动广告平均竞价，可手动改 -->
+      <div v-if="boardAutoOpen" id="board-auto-modal"
+           class="fixed inset-0 bg-black/40 z-[130] flex items-center justify-center p-4"
+           @click.self="boardCloseAuto">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col">
+          <div class="px-5 py-3.5 border-b border-slate-200">
+            <h3 class="text-sm font-bold text-slate-800">开自动广告（{{ boardAutoItems.length }} 个父体）</h3>
+            <p class="text-[11px] text-slate-500 mt-1 leading-relaxed">
+              只设默认竞价，紧密 / 宽泛 / 同类 / 关联 4 组投放跟随默认竞价；竞价策略默认「仅降低」；日预算 ¥100。
+              默认竞价自动取同店铺该父体近一年<b>有花费</b>的自动广告平均竞价，可以手动改。
+            </p>
+          </div>
+          <div class="overflow-y-auto flex-1 px-5 py-3">
+            <div v-if="boardAutoLoading" class="text-xs text-slate-500 py-8 text-center">
+              正在读取近一年自动广告的平均竞价…
+            </div>
+            <template v-else>
+              <div v-if="boardAutoError"
+                   class="mb-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 leading-5">
+                {{ boardAutoError }}
+              </div>
+              <div class="flex flex-wrap items-center gap-2 mb-2.5">
+                <span class="text-[11px] text-slate-500">统一填入</span>
+                <input type="number" min="0" step="0.1" v-model.number="boardAutoBulkBid" placeholder="如 20"
+                       id="board-auto-bulk-bid"
+                       class="h-8 w-24 rounded-md border border-slate-300 bg-white px-2 text-xs text-center tabular-nums text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                <button @click="boardApplyAutoBulkBid" :disabled="!(Number(boardAutoBulkBid) > 0)"
+                        class="h-8 px-3 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs text-slate-600 font-medium">
+                  应用到全部
+                </button>
+              </div>
+              <div class="space-y-1.5">
+                <div v-for="it in boardAutoItems" :key="'ba' + it.parent_sku"
+                     :data-sku="it.parent_sku"
+                     class="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
+                     :class="boardAutoMissing(it) ? 'border-rose-200 bg-rose-50/60' : 'border-slate-200 bg-slate-50/60'">
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-semibold text-slate-800 truncate">
+                      {{ it.parent_sku }}
+                      <span class="ml-1 font-normal text-slate-500">{{ it.product_name }}</span>
+                    </div>
+                    <div class="text-[10px] mt-0.5 leading-tight"
+                         :class="boardAutoMissing(it) ? 'text-rose-600 font-medium' : 'text-slate-400'">
+                      <template v-if="it.has_history">
+                        近一年 {{ it.campaign_count }} 条有花费的自动活动 · 平均竞价 ¥{{ it.avg_bid }}
+                      </template>
+                      <template v-else>
+                        没有历史竞价（{{ it.reason || '新品 / 没开过广告' }}），请手动填写默认竞价
+                      </template>
+                    </div>
+                  </div>
+                  <label class="flex items-center gap-1.5 shrink-0">
+                    <span class="text-[11px] text-slate-500">默认竞价</span>
+                    <input type="number" min="0" step="0.1" v-model.number="it.bid"
+                           :placeholder="it.has_history ? '' : '必填'"
+                           :class="['board-auto-bid-input h-8 w-24 rounded-md border bg-white px-2 text-xs text-center tabular-nums focus:outline-none',
+                                    boardAutoMissing(it)
+                                      ? 'border-rose-500 ring-2 ring-rose-200 text-rose-700'
+                                      : 'border-slate-300 text-slate-700 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500']" />
+                  </label>
+                </div>
+              </div>
+            </template>
+          </div>
+          <div class="px-5 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px]" :class="boardAutoMissingCount ? 'text-rose-600 font-medium' : 'text-slate-500'">
+              <template v-if="boardAutoCreating">正在创建 {{ boardAutoProgress.done }}/{{ boardAutoProgress.total }}…</template>
+              <template v-else-if="boardAutoMsg">{{ boardAutoMsg }}</template>
+              <template v-else-if="boardAutoMissingCount">还有 {{ boardAutoMissingCount }} 个父体没有填默认竞价（红框必填）</template>
+              <template v-else>确认后逐个创建，共 {{ boardAutoItems.length }} 条自动广告</template>
+            </div>
+            <div class="flex items-center gap-2">
+              <button v-if="!boardAutoFinished" @click="boardCloseAuto" :disabled="boardAutoCreating"
+                      class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50">取消</button>
+              <button v-if="boardAutoFinished" @click="boardCloseAuto"
+                      class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">关闭</button>
+              <button v-else id="board-auto-confirm" @click="boardConfirmAuto"
+                      :disabled="!boardAutoCanCreate || boardAutoCreating || boardAutoLoading"
+                      class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg">
+                {{ boardAutoCreating ? `创建中 ${boardAutoProgress.done}/${boardAutoProgress.total}` : `确认开广告（${boardAutoItems.length}）` }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- ========================================================= -->
@@ -4712,7 +4798,7 @@
     const { createApp, ref, computed, watch, nextTick } = Vue;
 
     const DEFAULT_SETTINGS = () => ({
-      bidding_strategy: 'Fixed bid',
+      bidding_strategy: 'Dynamic bids - down only',
       default_bid: 25,
       // 广告活动站点：amazonAll = 亚马逊全站；amazonBusiness = 亚马逊企业购（只投 B2B）
       campaign_site: 'amazonAll',
@@ -9938,42 +10024,140 @@
           }
         };
 
+        /* ---- 产品总览开自动广告（v2.30）：先弹窗设默认竞价 ---- */
+        const boardAutoOpen = ref(false);
+        const boardAutoLoading = ref(false);
+        const boardAutoError = ref('');
+        const boardAutoItems = ref([]);
+        const boardAutoBulkBid = ref('');
+        const boardAutoCreating = ref(false);
+        const boardAutoFinished = ref(false);
+        const boardAutoProgress = ref({ done: 0, total: 0 });
+        const boardAutoMsg = ref('');
+        // 空值 / 0 / 非数字都算没填：没有历史竞价的行必须手动填，红框标出
+        const boardAutoMissing = (it) => !(Number(it && it.bid) > 0);
+        const boardAutoMissingCount = computed(
+          () => boardAutoItems.value.filter(it => boardAutoMissing(it)).length
+        );
+        const boardAutoCanCreate = computed(
+          () => boardAutoItems.value.length > 0 && boardAutoMissingCount.value === 0
+            && !boardAutoLoading.value && !boardAutoCreating.value
+        );
         const boardOpenAuto = async () => {
           const skus = [...boardSelected.value];
           if (!skus.length || boardBusy.value) return;
-          const ok = window.confirm(
-            `给这 ${skus.length} 个父体各开一条自动广告（沿用自动广告页的默认预算与竞价）。\n\n` +
-            `一个父体一条，逐条创建，全部完成后会给出结果。继续？`
-          );
-          if (!ok) return;
+          const nameOf = {};
+          boardRows.value.forEach(r => { nameOf[r.parent_sku] = r.product_name || r.title || ''; });
+          boardAutoItems.value = skus.map(sku => ({
+            parent_sku: sku,
+            product_name: nameOf[sku] || '',
+            has_history: false,
+            avg_bid: null,
+            campaign_count: 0,
+            bid: '',
+            reason: '',
+          }));
+          boardAutoOpen.value = true;
+          boardAutoLoading.value = true;
+          boardAutoError.value = '';
+          boardAutoMsg.value = '';
+          boardAutoBulkBid.value = '';
+          boardAutoFinished.value = false;
+          boardAutoProgress.value = { done: 0, total: 0 };
+          try {
+            const res = await fetch('/api/product-board/suggest-bids', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ shop_id: boardShopId.value, parent_skus: skus }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(typeof d.detail === 'string' ? d.detail : (d.error || `HTTP ${res.status}`));
+            }
+            if (d.ok === false) throw new Error(d.error || '读取历史竞价失败');
+            const bySku = {};
+            (d.items || []).forEach(it => { bySku[it.parent_sku] = it; });
+            boardAutoItems.value = boardAutoItems.value.map(it => {
+              const s = bySku[it.parent_sku] || {};
+              const has = !!s.has_history && Number(s.avg_bid) > 0;
+              return {
+                ...it,
+                has_history: has,
+                avg_bid: has ? Number(s.avg_bid) : null,
+                campaign_count: Number(s.campaign_count || 0),
+                bid: has ? Number(s.avg_bid) : '',
+                reason: s.reason || '',
+              };
+            });
+            const miss = boardAutoItems.value.filter(it => !it.has_history).length;
+            if (miss) showToast(`${miss} 个父体没有历史竞价，请手动填写默认竞价`);
+          } catch (e) {
+            boardAutoError.value = '读取历史竞价失败：' + (e && e.message ? e.message : e)
+              + '。请直接在下面手动填写默认竞价。';
+          } finally {
+            boardAutoLoading.value = false;
+          }
+        };
+        const boardCloseAuto = () => {
+          if (boardAutoCreating.value) return;
+          boardAutoOpen.value = false;
+        };
+        const boardApplyAutoBulkBid = () => {
+          const v = Number(boardAutoBulkBid.value);
+          if (!(v > 0)) return;
+          boardAutoItems.value = boardAutoItems.value.map(it => ({ ...it, bid: v }));
+        };
+        const boardConfirmAuto = async () => {
+          if (!boardAutoCanCreate.value) return;
+          const items = boardAutoItems.value.map(it => ({ ...it }));
+          boardAutoCreating.value = true;
           boardBusy.value = true;
+          boardAutoFinished.value = false;
+          boardAutoMsg.value = '';
+          boardAutoProgress.value = { done: 0, total: items.length };
           let done = 0;
           const fails = [];
-          for (let i = 0; i < skus.length; i++) {
-            boardMsg.value = `正在创建自动广告 ${i + 1}/${skus.length}…`;
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            boardAutoMsg.value = `正在创建自动广告 ${i + 1}/${items.length}…`;
             try {
               const res = await fetch('/api/ad-copy/create-auto-ad', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   shop_id: boardShopId.value,
-                  parent_sku: skus[i],
+                  parent_sku: it.parent_sku,
                   start_date: boardPeriod.value ? boardPeriod.value.start : '',
                   end_date: boardPeriod.value ? boardPeriod.value.end : '',
+                  daily_budget: 100,
+                  // 默认仅降低（v2.30）
+                  strategy: 'Dynamic bids - down only',
+                  default_bid: Number(it.bid),
+                  // 4 组投放（紧密 / 宽泛 / 同类 / 关联）不单独设，跟随默认竞价
+                  include_targeting: false,
                 }),
               });
-              const d = await res.json();
-              if (res.ok && d.ok !== false) done++;
-              else fails.push(`${skus[i]}：${d.detail || d.error || d.message || '失败'}`);
+              const d = await res.json().catch(() => ({}));
+              const okFlag = res.ok && d.ok !== false && d.success !== false;
+              if (okFlag) done++;
+              else {
+                const reason = (typeof d.detail === 'string' && d.detail)
+                  || (Array.isArray(d.errors) && d.errors.join('；'))
+                  || d.error || d.message || `HTTP ${res.status}`;
+                fails.push(`${it.parent_sku}：${reason}`);
+              }
             } catch (e) {
-              fails.push(`${skus[i]}：${e && e.message ? e.message : e}`);
+              fails.push(`${it.parent_sku}：${e && e.message ? e.message : e}`);
             }
+            boardAutoProgress.value = { done: i + 1, total: items.length };
           }
-          boardMsg.value = `已创建 ${done} 条自动广告` + (fails.length ? `，${fails.length} 条失败` : '');
+          boardAutoMsg.value = `已创建 ${done} 条自动广告` + (fails.length ? `，${fails.length} 条失败` : '');
+          boardMsg.value = boardAutoMsg.value;
           if (fails.length) showToast(fails.slice(0, 2).join('；'));
+          boardAutoCreating.value = false;
           boardBusy.value = false;
+          boardAutoFinished.value = true;
         };
-
         const boardOpenManual = async () => {
           const skus = [...boardSelected.value];
           if (!skus.length) return;
@@ -10868,7 +11052,7 @@
                   shop_id: caShopId.value,
                   items: [it],
                   portfolio_id: caPortfolioId.value || '',
-                  strategy: 'manual',
+                  strategy: 'legacyForSales',
                   refresh_index: first,
                 }),
               });
@@ -10957,7 +11141,7 @@
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 campaigns,
-                settings: { bidding_strategy: 'Fixed bid', portfolio_id: caPortfolioId.value || '' },
+                settings: { bidding_strategy: 'Dynamic bids - down only', portfolio_id: caPortfolioId.value || '' },
               }),
             });
             if (!res.ok) {
@@ -11255,6 +11439,10 @@
           boardToggleParentCampaigns, boardPickedCampaignIds,
           boardPauseAds, boardPauseCampaign, boardCopyAds, boardCopyCampaign,
           boardOpenAuto, boardOpenManual, boardManualOne, boardExport,
+          boardAutoOpen, boardAutoLoading, boardAutoError, boardAutoItems, boardAutoBulkBid,
+          boardAutoCreating, boardAutoFinished, boardAutoProgress, boardAutoMsg,
+          boardAutoMissing, boardAutoMissingCount, boardAutoCanCreate,
+          boardCloseAuto, boardApplyAutoBulkBid, boardConfirmAuto,
           /* 广告组合客单价排名 · 批量改名 v2.26 */
           rnShopId, rnPortfolios, rnSelectedPortfolios, rnIncludePaused, rnKeepOldDate,
           rnRows, rnSummary, rnLoading, rnPortLoading, rnError, rnWarning,
