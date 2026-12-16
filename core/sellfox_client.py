@@ -55,6 +55,7 @@ from core.paths import (  # noqa: E402
     CREDENTIALS_FILE,
     LOGIN_PROFILE_DIR,
 )
+from core import app_log  # noqa: E402
 
 # 网关前缀
 GW_CPC = "https://www.sellfox.com/api/gw/sellfox/sellfox-cpc/api/sellfox"
@@ -300,6 +301,17 @@ def use_account(account_id: str):
         _ACCOUNT_CTX.reset(token)
 
 
+def _current_account_id() -> str:
+    """当前请求归属的账号 ID（上下文优先，其次当前激活账号）；只用于日志。"""
+    aid = _ACCOUNT_CTX.get()
+    if aid:
+        return str(aid)
+    try:
+        return str(_load_store().get("active") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def load_cookies() -> Dict[str, str]:
     """加载**当前上下文账号**的 Cookie。"""
     acc = get_account()
@@ -341,7 +353,11 @@ def set_active_account(account_id: str) -> bool:
             return False
         store["active"] = account_id
         _save_store(store)
-        return True
+    try:
+        app_log.audit("切换当前账号", account_id=account_id, source="cookie")
+    except Exception:  # noqa: BLE001
+        pass
+    return True
 
 
 def update_account_shops(account_id: str, shops: List[Dict[str, str]]) -> None:
@@ -385,6 +401,7 @@ def rename_account(account_id: str, label: str) -> bool:
 def delete_account(account_id: str) -> bool:
     with _STORE_LOCK:
         store = _load_store()
+        target = next((a for a in store["accounts"] if a.get("id") == account_id), None)
         before = len(store["accounts"])
         store["accounts"] = [
             a for a in store["accounts"] if a.get("id") != account_id
@@ -396,7 +413,14 @@ def delete_account(account_id: str) -> bool:
                 store["accounts"][0]["id"] if store["accounts"] else ""
             )
         _save_store(store)
-        return True
+    try:
+        app_log.audit(
+            "删除账号", account_id=account_id,
+            target=(target or {}).get("label") or "", source="cookie",
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return True
 
 
 def add_account(
@@ -479,6 +503,16 @@ def upsert_account_cookies(
         if not store.get("active"):
             store["active"] = target["id"]
         _save_store(store)
+        try:
+            app_log.audit(
+                "更新账号登录态", account_id=target["id"],
+                target=target.get("label") or "",
+                message=f"Cookie {len(merged)} 项",
+                detail={"cookie_count": len(merged)},
+                source="cookie",
+            )
+        except Exception:  # noqa: BLE001
+            pass
         return _public_account(target, store.get("active") or "")
 
 
@@ -1032,31 +1066,57 @@ def post_json(
     for k, v in headers.items():
         req.add_header(k, v)
 
+    acc_id = _current_account_id()
+    inflight = app_log.erp_begin()
+    t0 = time.time()
+    result_code = None
+    http_status = None
+    auth_fail = False
+    err_txt = ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        body_text = ""
         try:
-            body_text = exc.read().decode("utf-8")
-        except Exception:
-            pass
-        raise RuntimeError(
-            f"赛狐接口 HTTP {exc.code}: {exc.reason}\nURL: {url}\n响应: {body_text[:500]}"
-        ) from exc
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                http_status = getattr(resp, "status", None) or 200
+                raw = resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            http_status = exc.code
+            body_text = ""
+            try:
+                body_text = exc.read().decode("utf-8")
+            except Exception:
+                pass
+            auth_fail = exc.code in (401, 403)
+            err_txt = f"HTTP {exc.code}: {exc.reason}"
+            raise RuntimeError(
+                f"赛狐接口 HTTP {exc.code}: {exc.reason}\nURL: {url}\n响应: {body_text[:500]}"
+            ) from exc
 
-    result = json.loads(raw)
+        result = json.loads(raw)
+        if isinstance(result, dict):
+            result_code = result.get("code")
 
-    # 二次反序列化 data 字符串（指南 0.2 节）
-    if isinstance(result.get("data"), str):
-        try:
-            result["data"] = json.loads(result["data"])
-        except (json.JSONDecodeError, TypeError):
-            pass
+        # 二次反序列化 data 字符串（指南 0.2 节）
+        if isinstance(result.get("data"), str):
+            try:
+                result["data"] = json.loads(result["data"])
+            except (json.JSONDecodeError, TypeError):
+                pass
 
-    if raise_auth:
-        _raise_if_auth_failed(result, path)
-    return result
+        auth_fail = result_code in AUTH_ERROR_CODES
+        if raise_auth:
+            _raise_if_auth_failed(result, path)
+        return result
+    except Exception as exc:
+        if not err_txt:
+            err_txt = str(exc)[:200]
+        raise
+    finally:
+        app_log.erp_end(
+            path, account_id=acc_id, method="POST", http_status=http_status,
+            code=result_code, ok=(not err_txt and not auth_fail),
+            auth_fail=auth_fail, latency_ms=int((time.time() - t0) * 1000),
+            error=err_txt, inflight=inflight,
+        )
 
 
 def post_form(
@@ -1080,22 +1140,47 @@ def post_form(
     for k, v in headers.items():
         req.add_header(k, v)
 
+    acc_id = _current_account_id()
+    inflight = app_log.erp_begin()
+    t0 = time.time()
+    result_code = None
+    http_status = None
+    auth_fail = False
+    err_txt = ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(
-            f"赛狐商品接口 HTTP {exc.code}: {exc.reason}\nURL: {url}"
-        ) from exc
-
-    result = json.loads(raw)
-    if isinstance(result.get("data"), str):
         try:
-            result["data"] = json.loads(result["data"])
-        except (json.JSONDecodeError, TypeError):
-            pass
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                http_status = getattr(resp, "status", None) or 200
+                raw = resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            http_status = exc.code
+            auth_fail = exc.code in (401, 403)
+            err_txt = f"HTTP {exc.code}: {exc.reason}"
+            raise RuntimeError(
+                f"赛狐商品接口 HTTP {exc.code}: {exc.reason}\nURL: {url}"
+            ) from exc
 
-    return result
+        result = json.loads(raw)
+        if isinstance(result, dict):
+            result_code = result.get("code")
+        if isinstance(result.get("data"), str):
+            try:
+                result["data"] = json.loads(result["data"])
+            except (json.JSONDecodeError, TypeError):
+                pass
+        auth_fail = result_code in AUTH_ERROR_CODES
+        return result
+    except Exception as exc:
+        if not err_txt:
+            err_txt = str(exc)[:200]
+        raise
+    finally:
+        app_log.erp_end(
+            url, account_id=acc_id, method="POST", http_status=http_status,
+            code=result_code, ok=(not err_txt and not auth_fail),
+            auth_fail=auth_fail, latency_ms=int((time.time() - t0) * 1000),
+            error=err_txt, inflight=inflight,
+        )
 
 
 def _rows(resp: Dict[str, Any]) -> List[Dict[str, Any]]:

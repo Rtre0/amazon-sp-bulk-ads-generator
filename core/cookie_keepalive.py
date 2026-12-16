@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional
 
 from core import sellfox_client as sf
+from core import app_log
 
 #: 默认巡检间隔（分钟）。30 分钟一次，单次成本约 0.2 秒，一天 48 次可忽略。
 DEFAULT_INTERVAL_MIN = 30
@@ -143,7 +144,19 @@ def run_once(
     results = probe_all(account_ids, timeout)
     now = _now()
 
+    newly_expired = []
+    recovered = []
     for r in results:
+        prev_alive = None
+        try:
+            acc = sf.get_account(r["account_id"]) or {}
+            prev_alive = (acc.get("keepalive") or {}).get("alive")
+        except Exception:  # noqa: BLE001
+            pass
+        if prev_alive is not False and r.get("alive") is False:
+            newly_expired.append(r)
+        elif prev_alive is False and r.get("alive") is True:
+            recovered.append(r)
         try:
             sf.update_account_keepalive(r["account_id"], {
                 "at": now,
@@ -162,6 +175,32 @@ def run_once(
             _next_run = _add_minutes(now, _interval_min)
 
     expired = [r for r in results if r.get("alive") is False]
+    try:
+        snap = app_log.rate_snapshot()
+        app_log.log(
+            "INFO", "keepalive",
+            f"巡检一轮 账号={len(results)} 正常={sum(1 for r in results if r.get('alive') is True)} "
+            f"失效={len(expired)} 未知={sum(1 for r in results if r.get('alive') is None)} "
+            f"耗时={int((time.time() - started) * 1000)}ms",
+        )
+        for r in newly_expired:
+            app_log.audit(
+                "巡检发现登录态失效", account_id=r["account_id"],
+                target=r.get("label") or "", result="fail",
+                message=f"code={r.get('code')} {r.get('msg') or ''}".strip(),
+                detail={"code": r.get("code"), "msg": r.get("msg"),
+                        "last_60s": snap.get("last_60s", 0),
+                        "peak_inflight": snap.get("peak_inflight", 0)},
+                source="keepalive",
+            )
+        for r in recovered:
+            app_log.audit(
+                "登录态已恢复", account_id=r["account_id"],
+                target=r.get("label") or "", result="ok",
+                message="巡检恢复正常", source="keepalive",
+            )
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "ok": True,
         "at": now,
