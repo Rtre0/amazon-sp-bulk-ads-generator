@@ -370,6 +370,15 @@ check("一键开广告缺父 SKU 直接 400",
 check("一键开广告店铺不存在直接 404",
       http_status(f"{API}/api/ad-copy/create-auto-ad",
                   {"shop_id": "__not_exist__", "parent_sku": "rs175"}) == 404)
+check("历史平均竞价缺店铺直接 400",
+      http_status(f"{API}/api/product-board/suggest-bids",
+                  {"shop_id": "", "parent_skus": ["rs175"]}) == 400)
+check("历史平均竞价缺父体直接 400",
+      http_status(f"{API}/api/product-board/suggest-bids",
+                  {"shop_id": "563248", "parent_skus": []}) == 400)
+check("历史平均竞价店铺不存在直接 404",
+      http_status(f"{API}/api/product-board/suggest-bids",
+                  {"shop_id": "__not_exist__", "parent_skus": ["rs175"]}) == 404)
 
 # ---------------- v2.29 运行日志与操作审计 ----------------
 print("\n[14] /api/logs/*（运行日志与操作审计）")
