@@ -74,7 +74,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.29.0"
+__version__ = "2.30.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -307,7 +307,7 @@ class AdCopyAutoAdRequest(BaseModel):
     end_date: str = ""
     campaign_name: str = ""
     daily_budget: Any = 100
-    strategy: str = "Fixed bid"      # 接受 Bulk 文案或赛狐枚举
+    strategy: str = "Dynamic bids - down only"   # 默认仅降低；接受 Bulk 文案或赛狐枚举
     default_bid: Any = 25
     bid_close: Any = 25
     bid_loose: Any = 20
@@ -359,7 +359,7 @@ class CategoryAdsCreateRequest(BaseModel):
     shop_id: str
     items: List[Dict[str, Any]] = []
     portfolio_id: str = ""
-    strategy: str = "manual"
+    strategy: str = "legacyForSales"
     refresh_index: bool = False
 
 
@@ -481,7 +481,7 @@ def create_auto_via_api(req: AutoAdCreateRequest):
 
     settings = req.settings or {}
     strategy = _AUTO_STRATEGY_MAP.get(
-        str(settings.get("bidding_strategy") or "Fixed bid"), "manual"
+        str(settings.get("bidding_strategy") or "Dynamic bids - down only"), "manual"
     )
     default_bid = settings.get("default_bid", 25)
     portfolio_id = settings.get("portfolio_id") or ""
@@ -1299,6 +1299,14 @@ def _portfolio_list(shop_id: str, refresh: bool = False) -> List[Dict[str, str]]
 # ===========================================================================
 # 一个父体一行：基础资料来自本地 products 表（零请求），经营数据复用
 # core.product_sales 的报表 + 订单取数（一次拿全店，不是逐个商品抓）。
+class ProductBoardSuggestBidsRequest(BaseModel):
+    """产品总览「开自动广告」：批量取父体近一年历史平均竞价（v2.30）。"""
+
+    shop_id: str
+    parent_skus: List[str] = []
+    refresh: bool = False
+
+
 class ProductBoardCostRequest(BaseModel):
     """表格里直接填「单件成本」，用于算毛利。"""
 
@@ -1429,6 +1437,32 @@ def product_board_campaigns(
         shop_id, parent_sku, period["start"], period["end"], refresh=bool(refresh)
     )
     return {**data, "range": {"start": period["start"], "end": period["end"]}}
+
+
+@app.post("/api/product-board/suggest-bids")
+def product_board_suggest_bids(req: ProductBoardSuggestBidsRequest):
+    """产品总览「开自动广告」：取父体近一年有花费自动广告的平均竞价（v2.30）。
+
+    口径：同店铺该父体名下自动广告（含暂停 / 归档）、近一年、花费为 0 剔除；
+    每条活动取「广告组默认竞价 + 4 组竞价」有效值一起平均。
+    没有历史竞价时 ``has_history=False``，前端标红要求手动填写，不会自动开。
+    """
+    from core import bid_history
+
+    shop_id = str(req.shop_id or "").strip()
+    if not shop_id:
+        raise HTTPException(status_code=400, detail="请先选择店铺")
+    skus = [str(s or "").strip() for s in (req.parent_skus or []) if str(s or "").strip()]
+    if not skus:
+        raise HTTPException(status_code=400, detail="请先勾选父体")
+    if not db.get_shop(shop_id):
+        raise HTTPException(status_code=404, detail=f"店铺不存在：{shop_id}")
+    if not sf.has_valid_cookies():
+        raise HTTPException(
+            status_code=401,
+            detail="ERP 登录态未配置或已过期，请先重新登录后再试（也可以直接手动填写默认竞价）",
+        )
+    return bid_history.suggest_default_bids(shop_id, skus, refresh=bool(req.refresh))
 
 
 @app.post("/api/product-board/cost")
@@ -2543,6 +2577,13 @@ def create_manual_via_api(req: ManualAdCreateRequest):
             detail="赛狐 Cookie 未配置或已过期，请先在 Cookie 设置中导入登录态",
         )
 
+    # 竞价策略默认「仅降低」（v2.30）：页面没单独指定就跟随设置里的竞价策略，
+    # 设置也没传时兜底 legacyForSales（赛狐枚举 = 动态竞价-只降低）
+    _req_strategy = _AUTO_STRATEGY_MAP.get(
+        str((req.settings or {}).get("bidding_strategy") or "").strip(),
+        "legacyForSales",
+    )
+
     results = []
     for seq, campaign in enumerate(req.campaigns, 1):
         cname = campaign.get("campaign_name", "") or \
@@ -2592,7 +2633,7 @@ def create_manual_via_api(req: ManualAdCreateRequest):
                 start_date=campaign.get("start_date", ""),
                 end_date=campaign.get("end_date", ""),
                 portfolio_id=campaign.get("portfolio_id", ""),
-                strategy=campaign.get("strategy", "legacyForSales"),
+                strategy=_manual_strategy_of(campaign.get("strategy"), _req_strategy),
                 default_bid=str(campaign.get("default_bid", 25)),
                 products=products,
                 placement_top=campaign.get("placement_top"),
@@ -3182,6 +3223,16 @@ def create_ad_copy(req: AdCopyCreateRequest):
 _AUTO_BULK_STRATEGY = {v: k for k, v in _AUTO_STRATEGY_MAP.items()}
 
 
+def _manual_strategy_of(raw: Any, fallback: str = "legacyForSales") -> str:
+    """把活动级 / 页面传入的竞价策略归一成赛狐枚举，缺省仅降低（v2.30）。"""
+    s = str(raw or "").strip()
+    if s in _AUTO_STRATEGY_MAP:
+        return _AUTO_STRATEGY_MAP[s]
+    if s in _AUTO_BULK_STRATEGY:
+        return s
+    return fallback or "legacyForSales"
+
+
 def _ad_copy_record_auto_ad(
     shop_id: str,
     start_date: str,
@@ -3347,7 +3398,7 @@ def create_ad_copy_auto_ad(req: AdCopyAutoAdRequest):
     elif raw_strategy in _AUTO_STRATEGY_MAP:         # 传的是 Bulk 文案
         bulk_strategy = raw_strategy
     else:
-        bulk_strategy = "Fixed bid"
+        bulk_strategy = "Dynamic bids - down only"
 
     site = str(req.campaign_site or "amazonAll").strip()
     if site not in ("amazonAll", "amazonBusiness", "amazonHaul"):
@@ -4366,7 +4417,7 @@ def category_ads_create(req: CategoryAdsCreateRequest):
             req.shop_id,
             req.items,
             portfolio_id=req.portfolio_id,
-            strategy=req.strategy or "manual",
+            strategy=req.strategy or "legacyForSales",
             refresh_index=bool(req.refresh_index),
         )
     except cat_ads.ShopAccessError as exc:

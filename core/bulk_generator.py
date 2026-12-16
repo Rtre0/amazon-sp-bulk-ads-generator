@@ -264,7 +264,7 @@ def generate_bulk_excel(
     rows: List[Dict[str, Any]] = []
     today_str = datetime.datetime.now().strftime("%Y%m%d")
 
-    bidding_strategy = settings.get("bidding_strategy", "Fixed bid")
+    bidding_strategy = settings.get("bidding_strategy", "Dynamic bids - down only")
     default_bid = _to_float(settings.get("default_bid", 25.0), 25.0)
     top_adj = _to_float(settings.get("placement_top_pct", 0.0))
     rest_adj = _to_float(settings.get("placement_rest_pct", 0.0))
@@ -646,7 +646,7 @@ def generate_manual_keyword_bulk(
     rows: List[Dict[str, Any]] = []
     today_str = datetime.datetime.now().strftime("%Y%m%d")
 
-    bidding_strategy = settings.get("bidding_strategy", "Fixed bid")
+    bidding_strategy = settings.get("bidding_strategy", "Dynamic bids - down only")
     portfolio_id = settings.get("portfolio_id", "") or ""
     top_adj = _to_float(settings.get("placement_top_pct", 0.0))
 

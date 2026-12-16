@@ -769,7 +769,7 @@ def build_category_payload(
     bid: Any,
     children: Iterable[Dict[str, Any]],
     portfolio_id: str = "",
-    strategy: str = "manual",
+    strategy: str = "legacyForSales",
     start_date: str = "",
 ) -> Dict[str, Any]:
     """构建单个类目活动的创建请求体（复用 build_manual_ad_payload）。"""
@@ -797,7 +797,7 @@ def build_category_payload(
         daily_budget=str(budget if budget not in (None, "") else 100),
         start_date=start_date,
         portfolio_id=str(portfolio_id or ""),
-        strategy=strategy or "manual",
+        strategy=strategy or "legacyForSales",
         default_bid=str(bid if bid not in (None, "") else 25),
         products=products,
         keyword_target=False,
@@ -809,7 +809,7 @@ def create_campaigns(
     shop_id: str,
     items: List[Dict[str, Any]],
     portfolio_id: str = "",
-    strategy: str = "manual",
+    strategy: str = "legacyForSales",
     interval_sec: float = CREATE_INTERVAL_SEC,
     refresh_index: bool = True,
 ) -> Dict[str, Any]:
