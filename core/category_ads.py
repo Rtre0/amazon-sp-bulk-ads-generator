@@ -578,8 +578,12 @@ def fetch_suggestions(
                 future_map = {}
                 for parent, asin, source, qty in tasks:
                     def _job(a=asin):
-                        _throttle_suggest()
-                        return sf.fetch_suggested_categories(shop_id, [a])
+                        # v2.31：账号上下文是 ContextVar，线程池的工作线程不会自动继承，
+                        # 必须在工作线程里重新进入，否则会落到全局 active 账号上，
+                        # 非当前账号的店铺拉建议类目会返回空。
+                        with _use_account_ctx(acc):
+                            _throttle_suggest()
+                            return sf.fetch_suggested_categories(shop_id, [a])
                     future_map[pool.submit(_job)] = (parent, asin, source, qty)
                 for fut in as_completed(future_map):
                     parent, asin, source, qty = future_map[fut]
