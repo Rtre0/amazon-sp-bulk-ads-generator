@@ -511,6 +511,34 @@ finally:
     sf.post_json = _orig_post_json
     sf.post_form = _orig_post_form
 
+print("\n[14] 批量拉建议类目：工作线程必须继承店铺账号上下文（v2.30.1）")
+_orig_resolve = ca.resolve_shop_account
+_orig_groups = ca.load_parent_groups
+_orig_fetch_sug = sf.fetch_suggested_categories
+_ctx_seen = []
+try:
+    ca.resolve_shop_account = lambda shop_id: (
+        {"shop_id": shop_id, "shop_name": "演示店"}, {"id": "acc_x", "cookies": {"a": "1"}, "shops": []}
+    )
+    _child = {"asin": "B0TEST0001", "msku": "M1", "online_status": "online_amazon", "price": 10}
+    ca.load_parent_groups = lambda shop_id: (
+        [{"parent_sku": "P1", "children": [_child]}], {"P1": [_child]}
+    )
+
+    def _fake_fetch_sug(shop_id, asins, timeout=30):
+        _ctx_seen.append(sf._ACCOUNT_CTX.get())
+        return [{"id": "251692011", "name": "手動ロースター", "path": "/ホーム＆キッチン/手動ロースター"}]
+
+    sf.fetch_suggested_categories = _fake_fetch_sug
+    res_sug = ca.fetch_suggestions("100001", ["P1"])
+    row = (res_sug.get("results") or {}).get("P1") or {}
+    check("工作线程拿到建议类目（不再返回空）", len(row.get("categories") or []) == 1, str(row))
+    check("工作线程内账号上下文 = 店铺所属账号", _ctx_seen and _ctx_seen[0] == "acc_x", str(_ctx_seen))
+finally:
+    ca.resolve_shop_account = _orig_resolve
+    ca.load_parent_groups = _orig_groups
+    sf.fetch_suggested_categories = _orig_fetch_sug
+
 print("\n" + "=" * 78)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
 print("=" * 78)
