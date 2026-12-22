@@ -366,5 +366,17 @@ check("复制成功写回本地快照", resp["local_saved"] is True and
 check("本地快照补上新活动名", saved["campaigns"][-1]["campaignId"] == "NEW1")
 check("返回同步状态供前端展示", resp["sync"]["source"] == "local_update")
 
+# 创建失败的子模块错误文案字段名不统一（实测活动是 campaignErrMsg，投放是 errMsg）
+_r = app_main.sf.check_create_result({"code": 0, "data": {
+    "campaignResp": {"code": -1, "campaignErrMsg": "campaign name has invalid characters"},
+    "groupResp": {"code": -1, "groupErrMsg": "bad group"},
+    "targetResp": {"code": 0, "targetList": [{"code": -1, "index": 0, "errMsg": "关键词无效"}]},
+}})
+_all_err = " ".join(_r["errors"])
+check("活动错误文案兼容 campaignErrMsg", "invalid characters" in _all_err, str(_r["errors"]))
+check("广告组错误文案兼容 groupErrMsg", "bad group" in _all_err, str(_r["errors"]))
+check("投放错误文案照旧读 errMsg", "关键词无效" in _all_err, str(_r["errors"]))
+check("子模块失败时 success=False", _r["success"] is False)
+
 print()
 print(f"结果：PASS {OK}  FAIL {FAIL}")
