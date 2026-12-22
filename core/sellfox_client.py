@@ -2021,16 +2021,24 @@ def check_create_result(resp: Dict[str, Any]) -> Dict[str, Any]:
     group_resp = data.get("groupResp") or {}
     target_resp = data.get("targetResp") or {}
 
+    def _err_msg(resp: Dict[str, Any]) -> str:
+        """子模块的错误文案字段名不统一：实测活动是 campaignErrMsg，投放是 errMsg。"""
+        for k in ("errMsg", "campaignErrMsg", "groupErrMsg", "targetErrMsg", "errorMsg"):
+            v = resp.get(k)
+            if v:
+                return str(v)
+        return ""
+
     if campaign_resp.get("code", -1) != 0:
         result["errors"].append(
-            f"活动创建失败: code={campaign_resp.get('code')}, msg={campaign_resp.get('errMsg', '')}"
+            f"活动创建失败: code={campaign_resp.get('code')}, msg={_err_msg(campaign_resp)}"
         )
     else:
         result["campaign_id"] = campaign_resp.get("campaignId", "")
 
     if group_resp.get("code", -1) != 0:
         result["errors"].append(
-            f"广告组创建失败: code={group_resp.get('code')}, msg={group_resp.get('errMsg', '')}"
+            f"广告组创建失败: code={group_resp.get('code')}, msg={_err_msg(group_resp)}"
         )
     else:
         result["ad_group_id"] = group_resp.get("adGroupId", "")
@@ -2040,7 +2048,7 @@ def check_create_result(resp: Dict[str, Any]) -> Dict[str, Any]:
     for i, t in enumerate(target_list):
         if t.get("code", -1) != 0:
             result["errors"].append(
-                f"投放 {i} 创建失败: code={t.get('code')}, msg={t.get('errMsg', '')}"
+                f"投放 {i} 创建失败: code={t.get('code')}, msg={_err_msg(t)}"
             )
         else:
             result["target_success"] += 1
