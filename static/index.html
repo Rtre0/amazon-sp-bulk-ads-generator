@@ -139,6 +139,13 @@
           </svg>
           同步与设置
         </button>
+        <button @click="switchTab('queue')" :class="['seg-item', { 'is-active': activeTab === 'queue' }]">
+          <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M2.4 3.2h8.2M2.4 6.5h8.2M2.4 9.8h5.2"></path>
+            <circle cx="10.6" cy="9.8" r="1.1" fill="currentColor" stroke="none"></circle>
+          </svg>
+          每周预筛
+        </button>
         <button @click="switchTab('logs')" :class="['seg-item', { 'is-active': activeTab === 'logs' }]">
           <svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
             <path d="M3 2.4h7v8.2H3z"></path>
@@ -4199,6 +4206,313 @@
           <div v-for="(ln, idx) in lgTailLines" :key="'lgl' + idx" class="whitespace-pre-wrap break-all">{{ ln }}</div>
         </section>
       </template>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ============ 每周预筛队列（只读，v2.31） ============ -->
+    <!-- ========================================================= -->
+    <div v-show="activeTab === 'queue'" class="space-y-4" id="queue-page">
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">只读预览 · 不会修改任何广告</span>
+          <select v-model="wqShopId" @change="wqLoad" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white min-w-[160px]">
+            <option value="">全部店铺</option>
+            <option v-for="s in sortedDbShops" :key="'wqs' + s.shop_id" :value="String(s.shop_id)">{{ s.shop_name || s.shop_id }}（{{ s.shop_id }}）</option>
+          </select>
+          <label class="text-xs text-slate-500 flex items-center gap-1">窗口
+            <input v-model.number="wqDays" type="number" min="3" max="60" class="w-[62px] border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+            天
+          </label>
+          <label class="text-xs text-slate-500 flex items-center gap-1">剔除最近
+            <input v-model.number="wqAttrDays" type="number" min="0" max="14" class="w-[56px] border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+            天归因期
+          </label>
+          <label class="text-xs text-slate-500 flex items-center gap-1">每类展示
+            <input v-model.number="wqLimit" type="number" min="5" max="200" class="w-[62px] border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+            条
+          </label>
+          <button @click="wqLoad" :disabled="wqLoading"
+                  class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-medium rounded-lg">
+            {{ wqLoading ? '筛选中…' : '重新筛选' }}
+          </button>
+        </div>
+        <p v-if="wqError" class="text-xs text-rose-600">{{ wqError }}</p>
+        <p v-if="wqData.window" class="text-[11px] text-slate-500">{{ wqData.window.note }} · 生成时间 {{ wqData.generated_at }}</p>
+        <div v-if="(wqData.warnings || []).length" class="space-y-1">
+          <p v-for="(w, i) in wqData.warnings" :key="'wqw' + i"
+             class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">{{ w }}</p>
+        </div>
+      </section>
+
+      <!-- 汇总卡片 -->
+      <section class="grid grid-cols-2 md:grid-cols-6 gap-2" id="wq-summary">
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] text-slate-400">失血搜索词</div>
+          <div class="text-xl font-bold text-rose-600 tabular-nums">{{ (wqData.summary || {}).bleeding_terms || 0 }}</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] text-slate-400">预算受限赢家</div>
+          <div class="text-xl font-bold text-emerald-600 tabular-nums">{{ (wqData.summary || {}).budget_winners || 0 }}</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] text-slate-400">死活动（0 曝光 {{ (wqData.summary || {}).dead_no_exposure || 0 }}）</div>
+          <div class="text-xl font-bold text-amber-600 tabular-nums">{{ (wqData.summary || {}).dead_campaigns || 0 }}</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] text-slate-400">待收割新词</div>
+          <div class="text-xl font-bold text-blue-600 tabular-nums">{{ (wqData.summary || {}).harvest_terms || 0 }}</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] text-slate-400">TACOS 观察</div>
+          <div class="text-xl font-bold text-slate-800 tabular-nums">{{ (wqData.summary || {}).tacos_watch || 0 }}</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] text-slate-400">覆盖店铺</div>
+          <div class="text-xl font-bold text-slate-800 tabular-nums">{{ (wqData.summary || {}).shops || 0 }}</div>
+        </div>
+      </section>
+
+      <!-- 阈值说明 -->
+      <section class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm text-[11px] text-slate-500 leading-5" v-if="wqData.thresholds">
+        <span class="font-semibold text-slate-700">当前阈值（SOP v2 速查卡）：</span>
+        失血词 0 单且花费 ≥ {{ wqData.thresholds.spend_ratio_line }} 倍单件毛利（或仅 1 单、ACOS &gt; 目标×{{ wqData.thresholds.protect_acos_mult }} 且花费 ≥ {{ wqData.thresholds.bad_single_mult }} 倍毛利）；
+        赢家 已开启且非共享、ACOS ≤ 目标、日预算消耗 ≥ {{ wqData.thresholds.budget_util_line * 100 }}%；
+        死活动 {{ wqData.thresholds.dead_no_exposure_days }} 天 0 曝光，或 {{ wqData.thresholds.days }} 天 0 单且花费 ≥ {{ wqData.thresholds.dead_spend_mult }} 倍毛利；
+        待收割 非 Exact 出单 ≥ {{ wqData.thresholds.protect_orders }} 单（或 1 单且 ACOS ≤ 目标×{{ wqData.thresholds.protect_acos_mult }}）且尚无 Exact；
+        目标 ACOS = 毛利率×0.65（8%~50%），无毛利缓存时按 售价×{{ wqData.thresholds.margin_fallback * 100 }}% 估算单件毛利。
+      </section>
+
+      <!-- 1) 失血搜索词 -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" id="wq-bleeding">
+        <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-700">1 · 失血搜索词（先降 20%，7 天仍 0 单再否）</span>
+          <span class="text-[11px] text-slate-400">共 {{ (wqData.bleeding_terms || {}).total || 0 }} 条，展示前 {{ ((wqData.bleeding_terms || {}).rows || []).length }} 条</span>
+        </div>
+        <div v-if="!((wqData.bleeding_terms || {}).rows || []).length" class="px-3 py-4 text-xs text-slate-400">本窗口没有失血搜索词</div>
+        <div v-else class="overflow-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 text-slate-500">
+              <tr>
+                <th class="px-2 py-1.5 text-left font-medium">店铺</th>
+                <th class="px-2 py-1.5 text-left font-medium">父 SKU</th>
+                <th class="px-2 py-1.5 text-left font-medium">搜索词</th>
+                <th class="px-2 py-1.5 text-left font-medium">匹配</th>
+                <th class="px-2 py-1.5 text-right font-medium">点击</th>
+                <th class="px-2 py-1.5 text-right font-medium">花费</th>
+                <th class="px-2 py-1.5 text-right font-medium">单量</th>
+                <th class="px-2 py-1.5 text-right font-medium">ACOS</th>
+                <th class="px-2 py-1.5 text-right font-medium">单件毛利</th>
+                <th class="px-2 py-1.5 text-right font-medium">花费/毛利</th>
+                <th class="px-2 py-1.5 text-left font-medium">判定</th>
+                <th class="px-2 py-1.5 text-left font-medium">建议动作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, i) in wqData.bleeding_terms.rows" :key="'wqb' + i" class="border-t border-slate-100">
+                <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ r.shop_name || r.shop_id }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">{{ r.parent_sku || '—' }}</td>
+                <td class="px-2 py-1.5 text-slate-800 break-all">{{ r.search_term }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap text-slate-500">{{ r.match_type || '—' }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ r.clicks }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.ad_cost) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ r.ad_orders }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.acos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.unit_profit) }}<span v-if="r.unit_profit_estimated" class="text-amber-600"> *</span></td>
+                <td class="px-2 py-1.5 text-right tabular-nums font-semibold text-rose-600">{{ r.spend_ratio }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold">{{ wqKindLabel(r.kind) }}</span>
+                </td>
+                <td class="px-2 py-1.5 text-slate-500">{{ r.action }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="px-3 py-1.5 text-[11px] text-slate-400 border-t border-slate-100">单件毛利带 * 表示没有毛利缓存、按 售价×毛利率 估算；建议先人工核对再改价。</p>
+      </section>
+
+      <!-- 2) 预算受限赢家 -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" id="wq-winners">
+        <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-700">2 · 预算受限赢家（ACOS 达标且预算打满，可加 20~30%）</span>
+          <span class="text-[11px] text-slate-400">共 {{ (wqData.budget_winners || {}).total || 0 }} 条，展示前 {{ ((wqData.budget_winners || {}).rows || []).length }} 条</span>
+        </div>
+        <div v-if="!((wqData.budget_winners || {}).rows || []).length" class="px-3 py-4 text-xs text-slate-400">本窗口没有预算受限的达标活动</div>
+        <div v-else class="overflow-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 text-slate-500">
+              <tr>
+                <th class="px-2 py-1.5 text-left font-medium">店铺</th>
+                <th class="px-2 py-1.5 text-left font-medium">父 SKU</th>
+                <th class="px-2 py-1.5 text-left font-medium">活动</th>
+                <th class="px-2 py-1.5 text-right font-medium">日预算</th>
+                <th class="px-2 py-1.5 text-right font-medium">窗口花费</th>
+                <th class="px-2 py-1.5 text-right font-medium">广告销售额</th>
+                <th class="px-2 py-1.5 text-right font-medium">单量</th>
+                <th class="px-2 py-1.5 text-right font-medium">ACOS</th>
+                <th class="px-2 py-1.5 text-right font-medium">目标</th>
+                <th class="px-2 py-1.5 text-right font-medium">预算消耗</th>
+                <th class="px-2 py-1.5 text-right font-medium">TACOS</th>
+                <th class="px-2 py-1.5 text-right font-medium">自然占比</th>
+                <th class="px-2 py-1.5 text-left font-medium">建议</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, i) in wqData.budget_winners.rows" :key="'wqw' + i" class="border-t border-slate-100">
+                <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ r.shop_name || r.shop_id }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">{{ r.parent_sku || '—' }}</td>
+                <td class="px-2 py-1.5 text-slate-800 break-all">{{ r.campaign_name }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.daily_budget) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.spend) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.ad_sales) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ r.ad_orders }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums text-emerald-700 font-semibold">{{ wqPct(r.acos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.target_acos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.utilization) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.tacos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.natural_share) }}</td>
+                <td class="px-2 py-1.5 text-slate-500">{{ r.action }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3) 死活动 -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" id="wq-dead">
+        <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-700">3 · 死活动（30 天 0 曝光，或窗口内 0 单且花费 ≥ 2 倍毛利）</span>
+          <span class="text-[11px] text-slate-400">共 {{ (wqData.dead_campaigns || {}).total || 0 }} 条（其中 0 曝光 {{ (wqData.dead_campaigns || {}).no_exposure_total || 0 }} 条），展示前 {{ ((wqData.dead_campaigns || {}).rows || []).length }} 条</span>
+        </div>
+        <div v-if="!((wqData.dead_campaigns || {}).rows || []).length" class="px-3 py-4 text-xs text-slate-400">没有死活动</div>
+        <div v-else class="overflow-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 text-slate-500">
+              <tr>
+                <th class="px-2 py-1.5 text-left font-medium">店铺</th>
+                <th class="px-2 py-1.5 text-left font-medium">父 SKU</th>
+                <th class="px-2 py-1.5 text-left font-medium">活动</th>
+                <th class="px-2 py-1.5 text-left font-medium">类型</th>
+                <th class="px-2 py-1.5 text-right font-medium">日预算</th>
+                <th class="px-2 py-1.5 text-right font-medium">花费</th>
+                <th class="px-2 py-1.5 text-right font-medium">周期</th>
+                <th class="px-2 py-1.5 text-left font-medium">原因</th>
+                <th class="px-2 py-1.5 text-right font-medium">TACOS</th>
+                <th class="px-2 py-1.5 text-left font-medium">建议动作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, i) in wqData.dead_campaigns.rows" :key="'wqd' + i" class="border-t border-slate-100">
+                <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ r.shop_name || r.shop_id }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">{{ r.parent_sku || '—' }}</td>
+                <td class="px-2 py-1.5 text-slate-800 break-all">{{ r.campaign_name }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px]">{{ wqKindLabel(r.kind) }}</span>
+                </td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.daily_budget) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.spend) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ r.period_start }} ~ {{ r.period_end }}（{{ r.period_days }} 天）</td>
+                <td class="px-2 py-1.5 text-slate-500">{{ r.reason }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.tacos) }}</td>
+                <td class="px-2 py-1.5 text-slate-500">
+                  <span v-if="r.tacos_protect" class="text-amber-700">TACOS 达标保护：{{ r.action }}</span>
+                  <span v-else>{{ r.action }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="px-3 py-1.5 text-[11px] text-slate-400 border-t border-slate-100">0 曝光依赖本地活动明细缓存的周期与活动名日期，近期新建的活动已自动跳过；暂停前请确认不是刚开还没起量。</p>
+      </section>
+
+      <!-- 4) 待收割新词 -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" id="wq-harvest">
+        <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-700">4 · 待收割新词（自动/广泛/短语已出单，尚无 Exact）</span>
+          <span class="text-[11px] text-slate-400">共 {{ (wqData.harvest_terms || {}).total || 0 }} 条，展示前 {{ ((wqData.harvest_terms || {}).rows || []).length }} 条</span>
+        </div>
+        <div v-if="!((wqData.harvest_terms || {}).rows || []).length" class="px-3 py-4 text-xs text-slate-400">没有待收割的新词</div>
+        <div v-else class="overflow-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 text-slate-500">
+              <tr>
+                <th class="px-2 py-1.5 text-left font-medium">店铺</th>
+                <th class="px-2 py-1.5 text-left font-medium">父 SKU</th>
+                <th class="px-2 py-1.5 text-left font-medium">搜索词</th>
+                <th class="px-2 py-1.5 text-left font-medium">来源匹配</th>
+                <th class="px-2 py-1.5 text-left font-medium">来源活动</th>
+                <th class="px-2 py-1.5 text-right font-medium">点击</th>
+                <th class="px-2 py-1.5 text-right font-medium">花费</th>
+                <th class="px-2 py-1.5 text-right font-medium">单量</th>
+                <th class="px-2 py-1.5 text-right font-medium">销售额</th>
+                <th class="px-2 py-1.5 text-right font-medium">ACOS</th>
+                <th class="px-2 py-1.5 text-right font-medium">目标</th>
+                <th class="px-2 py-1.5 text-left font-medium">建议动作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, i) in wqData.harvest_terms.rows" :key="'wqh' + i" class="border-t border-slate-100">
+                <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ r.shop_name || r.shop_id }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">{{ r.parent_sku || '—' }}</td>
+                <td class="px-2 py-1.5 text-slate-800 break-all">{{ r.search_term }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap text-slate-500">{{ r.match_type || '—' }}</td>
+                <td class="px-2 py-1.5 text-slate-500 break-all">{{ r.campaign_name }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ r.clicks }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.ad_cost) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ r.ad_orders }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.ad_sales) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.acos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.target_acos) }}</td>
+                <td class="px-2 py-1.5 text-slate-500">{{ r.action }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 5) TACOS 观察 -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" id="wq-tacos">
+        <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-700">5 · TACOS 观察（别误杀 / 别乱加预算 / 真超标）</span>
+          <span class="text-[11px] text-slate-400">共 {{ (wqData.tacos_watch || {}).total || 0 }} 条，展示前 {{ ((wqData.tacos_watch || {}).rows || []).length }} 条</span>
+        </div>
+        <div v-if="!((wqData.tacos_watch || {}).rows || []).length" class="px-3 py-4 text-xs text-slate-400">没有需要观察的父 SKU</div>
+        <div v-else class="overflow-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 text-slate-500">
+              <tr>
+                <th class="px-2 py-1.5 text-left font-medium">店铺</th>
+                <th class="px-2 py-1.5 text-left font-medium">父 SKU</th>
+                <th class="px-2 py-1.5 text-right font-medium">ACOS</th>
+                <th class="px-2 py-1.5 text-right font-medium">TACOS</th>
+                <th class="px-2 py-1.5 text-right font-medium">目标</th>
+                <th class="px-2 py-1.5 text-right font-medium">自然占比</th>
+                <th class="px-2 py-1.5 text-right font-medium">广告花费</th>
+                <th class="px-2 py-1.5 text-right font-medium">总销售额</th>
+                <th class="px-2 py-1.5 text-left font-medium">判定</th>
+                <th class="px-2 py-1.5 text-left font-medium">建议动作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(r, i) in wqData.tacos_watch.rows" :key="'wqt' + i" class="border-t border-slate-100">
+                <td class="px-2 py-1.5 whitespace-nowrap text-slate-600">{{ r.shop_name || r.shop_id }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">{{ r.parent_sku || '—' }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.acos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.tacos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.target_acos) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqPct(r.natural_share) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.ad_cost) }}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{{ wqMoney(r.sales) }}</td>
+                <td class="px-2 py-1.5 whitespace-nowrap">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold border"
+                        :class="r.kind === 'tacos_bad' ? 'bg-rose-50 text-rose-700 border-rose-200' : (r.kind === 'protect' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200')">{{ wqTacosLabel(r.kind) }}</span>
+                </td>
+                <td class="px-2 py-1.5 text-slate-500">{{ r.action }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="px-3 py-1.5 text-[11px] text-slate-400 border-t border-slate-100">TACOS / 自然占比来自产品总览缓存区间（与上方窗口可能不同周期），仅作判断参考；此页只读，确认逻辑后再接一键推送。</p>
+      </section>
     </div>
 
     <!-- ========================================================= -->
@@ -11298,6 +11612,40 @@
           URL.revokeObjectURL(url);
         };
 
+        // ---- 每周预筛队列（只读，v2.31） ----
+        const wqShopId = ref('');
+        const wqDays = ref(14);
+        const wqAttrDays = ref(3);
+        const wqLimit = ref(20);
+        const wqLoading = ref(false);
+        const wqError = ref('');
+        const wqData = ref({});
+
+        const wqLoad = async () => {
+          wqLoading.value = true;
+          wqError.value = '';
+          try {
+            const qs = new URLSearchParams();
+            if (wqShopId.value) qs.set('shop_id', String(wqShopId.value));
+            qs.set('days', String(wqDays.value || 14));
+            qs.set('attribution_days', String(wqAttrDays.value == null ? 3 : wqAttrDays.value));
+            qs.set('limit', String(wqLimit.value || 20));
+            const res = await fetch(`/api/weekly-queue?${qs.toString()}`);
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.ok === false) throw new Error(d.detail || d.error || '读取预筛队列失败');
+            wqData.value = d;
+          } catch (e) {
+            wqData.value = {};
+            wqError.value = (e && e.message) || '读取预筛队列失败';
+          } finally {
+            wqLoading.value = false;
+          }
+        };
+        const wqPct = (v) => (v == null || v === '' || isNaN(Number(v))) ? '—' : (Number(v) * 100).toFixed(1) + '%';
+        const wqMoney = (v) => (v == null || v === '' || isNaN(Number(v))) ? '—' : Number(v).toFixed(2);
+        const wqTacosLabel = (k) => ({ protect: '保护（别误杀）', harvest_only: '收割型（不加预算）', tacos_bad: 'TACOS 超标' }[k] || k || '—');
+        const wqKindLabel = (k) => ({ zero_order: '0 单超线', bad_single_order: '1 单爆表', no_exposure: '0 曝光', loss_making: '0 单亏损' }[k] || k || '—');
+
         const switchTab = async (tab) => {
           activeTab.value = tab;
           if (tab === 'board') {
@@ -11337,6 +11685,10 @@
               caLoadPortfolios();
               caLoadOverview(1);
             }
+          }
+          if (tab === 'queue') {
+            if (!dbShops.value.length) await loadDbShops();
+            await wqLoad();
           }
           if (tab === 'logs') {
             await lgRefresh();
@@ -11599,6 +11951,9 @@
           lgAuditAction, lgAuditResult, lgAuditKeyword, lgAuditStart, lgAuditEnd,
           lgFiles, lgFile, lgTailLevel, lgTailKeyword, lgTailLines, lgTailTotal, lgTailLoading,
           lgLoadStats, lgLoadAudit, lgLoadFiles, lgLoadTail, lgRefresh, lgSwitchView, lgExportAuditCsv,
+          /* 每周预筛队列（只读，v2.31） */
+          wqShopId, wqDays, wqAttrDays, wqLimit, wqLoading, wqError, wqData,
+          wqLoad, wqPct, wqMoney, wqTacosLabel, wqKindLabel,
           /* 定时任务 */
           schedStatus, schedBusy, schedMsg, loadSchedStatus, toggleScheduler, saveSchedConfig, runJobNow
         };
