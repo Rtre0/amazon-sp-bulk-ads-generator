@@ -43,7 +43,6 @@ import webbrowser
 from typing import Any, Dict, List, Optional, Set
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -87,14 +86,6 @@ app = FastAPI(
 )
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-# 本地只读工具箱页面可能以 file:// 打开并访问 127.0.0.1:8000，允许跨域读取（只读接口，不暴露写操作）。
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
-)
 
 
 @app.middleware("http")
@@ -4551,15 +4542,6 @@ def get_xiyou_quota():
 # ===========================================================================
 # 广告工具箱（只读，v2.33）：一键优化词库 / 给产品找 FBM 词 & 开广告 / 反查竞品
 # ===========================================================================
-@app.get("/toolbox")
-def toolbox_page():
-    """极简广告工具箱单页（3 个入口 + 右上角高级/审计抽屉）。"""
-    p = os.path.join(STATIC_DIR, "toolbox.html")
-    if not os.path.exists(p):
-        raise HTTPException(status_code=404, detail="工具箱页面尚未生成")
-    return FileResponse(p, media_type="text/html; charset=utf-8")
-
-
 @app.get("/api/toolbox/options")
 def toolbox_options(shop_id: str = ""):
     """工具箱下拉数据：店铺主题 + 父 SKU 勾选列表（不调西柚）。"""
