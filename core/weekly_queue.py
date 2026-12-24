@@ -1542,9 +1542,38 @@ def build_queue(
         if len(members) < 2:
             continue
         dup_group_count += 1
-        ordered = sorted(members, key=lambda m: (-_int(m.get("ad_orders")), -_num(m.get("ad_sales")), _num(m.get("ad_cost"))))
+        def _dup_keep_key(m: Dict[str, Any]) -> Tuple[Any, ...]:
+            """主力选择：先看是否已判死，再看真实出单/销售；全组无出单时看曝光/点击，最后保留最新创建的一条。
+
+            原逻辑把 花费 升序 当最后一级，导致全组 0 单 0 销售时会保留「0 花费、甚至 0 曝光」的
+            新建复制品当主力（真正的老活动反被建议暂停），这里修正。
+            """
+            created_d, _src = _parse_created(m, today_d)
+            created_ord = created_d.toordinal() if created_d else 0
+            return (
+                0 if m["campaign_id"] not in dead_ids else 1,
+                -_int(m.get("ad_orders")),
+                -_num(m.get("ad_sales")),
+                -_int(m.get("impressions")),
+                -_int(m.get("clicks")),
+                -created_ord,
+                -_num(m.get("ad_cost")),
+            )
+
+        ordered = sorted(members, key=_dup_keep_key)
         keep = ordered[0]
         keep_id = keep["campaign_id"]
+        keep_has_orders = _int(keep.get("ad_orders")) > 0
+        keep_has_imp = _int(keep.get("impressions")) > 0
+        if keep_has_orders:
+            keep_action = "保留（主力：出单/销售最优）"
+            drop_action = "建议暂停（重复复制活动，出单/销售不及主力）"
+        elif keep_has_imp:
+            keep_action = "保留（主力：组内均无出单，保留曝光最高的一条）"
+            drop_action = "建议暂停（重复复制活动，组内均无出单）"
+        else:
+            keep_action = "保留（主力：组内均无投放数据，保留最新创建的一条）"
+            drop_action = "建议暂停（重复复制活动，组内均无投放数据）"
         for idx, m in enumerate(ordered):
             cost = _num(m.get("ad_cost"))
             sales = _num(m.get("ad_sales"))
@@ -1569,11 +1598,7 @@ def build_queue(
                 "keep": idx == 0,
                 "main_campaign_id": keep_id,
                 "in_dead": m["campaign_id"] in dead_ids,
-                "action": (
-                    "保留（主力：出单/销售最优）"
-                    if idx == 0
-                    else "建议暂停（重复复制活动，出单/销售不及主力）"
-                ),
+                "action": keep_action if idx == 0 else drop_action,
             })
     duplicate_rows.sort(key=lambda x: (x["parent_sku"], x["group_name"], 0 if x["keep"] else 1, -x["spend"]))
 
