@@ -43,6 +43,7 @@
 
 - 新增单页只读预览 `ad_plan_2026-12-18/sop_workbench_preview_2shops.html`：按 SOP 0→8 排布（顶栏标尺与熔断 / 板块 A 进攻 / 板块 B 防守 / 板块 C TACOS 与 MCP 账单），支持按店铺切换与锚点跳转。
 - 工作台接口：`GET /api/weekly-queue` 增加 `enrich=1` 与 `refresh=1`；新增 `GET /api/attack-queue` 与 `GET /api/xiyou/quota`。
+- 工作台「每周预筛」页同步升级：防守队列 v3 全部新清单 + 进攻队列（A1 父体 / 待建词、A2 打包 / 明细、A1/A2 漏斗），带「西柚补全」「强制刷新活动报表」开关与西柚用量条，全程只读。
 
 ## 已知限制
 
