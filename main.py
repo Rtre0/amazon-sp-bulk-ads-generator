@@ -65,6 +65,7 @@ from core import sync_service
 from core import scheduler
 from core import shop_daily
 from core import weekly_queue
+from core import attack_queue
 from core import finance
 from core import finance_sync
 from core import finance_v2 as finance2
@@ -75,7 +76,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.31.0"
+__version__ = "2.32.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -4475,25 +4476,66 @@ def category_ads_refresh_ads(req: CategoryAdsRefreshAdsRequest):
 # ===========================================================================
 @app.get("/api/weekly-queue")
 def get_weekly_queue(shop_id: str = "", days: int = 14, attribution_days: int = 3,
-                     limit: int = 20, target_acos: float = 0, margin: float = 0.25):
-    """按 SOP v2 阈值生成每周待人工审批清单（只读，不写库、不改任何广告）。
+                     limit: int = 20, target_acos: float = 0, margin: float = 0.25,
+                     enrich: int = 0, refresh: int = 0, budget: float = 800.0):
+    """按 SOP v2.1 阈值生成每周待人工审批清单（只读，不改任何广告）。
 
     - ``shop_id`` 留空 = 全部店铺
     - ``days`` 数据窗口天数（默认 14），``attribution_days`` 剔除最近 N 天归因期（默认 3）
     - ``limit`` 每类最多返回条数（默认 20，最大 200），``total`` 始终是完整条数
     - ``target_acos`` 可选覆盖目标 ACOS（0 = 按毛利率自动算），``margin`` 估算毛利用的毛利率
+    - ``enrich=1`` 后端按需调用西柚 MCP 补全候选清单（翻译 / 搜索量 / FBM 胜率），落库缓存
+    - ``refresh=1`` 强制重新拉取活动报表与近 30 天产品报表
     """
     try:
-        return weekly_queue.build_queue(
+        res = weekly_queue.build_queue(
             shop_id=(shop_id or "").strip(),
             days=days,
             attribution_days=attribution_days,
             limit=limit,
             target_acos=(target_acos if target_acos and target_acos > 0 else None),
             margin=(margin if margin and margin > 0 else 0.25),
+            refresh_reports=bool(refresh),
+        )
+        if enrich and res.get("ok"):
+            weekly_queue.enrich_with_xiyou(
+                res, run_budget=(budget if budget and budget > 0 else 800.0),
+            )
+        return res
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "readonly": True, "error": str(exc)}
+
+
+@app.get("/api/attack-queue")
+def get_attack_queue(shop_id: str = "", enrich: int = 1, refresh: int = 0, budget: float = 2500.0):
+    """SOP 第 1~2 步进攻队列（只读待建清单，不创建任何广告）：A1 Exact 拓词 + A2 ASIN 截留。"""
+    try:
+        return attack_queue.build_attack(
+            shop_id=(shop_id or "").strip(),
+            refresh_reports=bool(refresh),
+            enable_xiyou=bool(enrich),
+            run_budget=(budget if budget and budget > 0 else 2500.0),
         )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "readonly": True, "error": str(exc)}
+
+
+@app.get("/api/xiyou/quota")
+def get_xiyou_quota():
+    """查询西柚 MCP 剩余额度（免费接口，10 分钟缓存）+ 本地用量统计。"""
+    try:
+        from core import xiyou_client as xc
+        conn = db.get_conn()
+        cli = xc.XiyouClient(conn)
+        res = cli.quota_remote()
+        return {
+            "ok": bool(res.get("ok")),
+            "remote": res.get("data") if res.get("ok") else None,
+            "error": res.get("error") or "",
+            "local_usage": xc.usage_summary(conn),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
 
 
 # ===========================================================================
