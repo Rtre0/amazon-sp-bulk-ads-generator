@@ -20,6 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from core import attack_queue as aq
 from core import database as db
 from core import weekly_queue as wq
+from core import translator as _tr
 
 _ASIN_RE = re.compile(r"^[A-Z0-9]{10}$")
 _TASK_FBM = "按广告工具箱为选中的父 SKU 找 FBM 可投的 Exact 关键词与高价非 Prime 竞品 ASIN，只读"
@@ -406,23 +407,35 @@ def optimize_words(
             seen_show.add(x["term"].lower())
             show_terms.append(x["term"])
 
-    trans: Dict[str, str] = {}
+    # 中文用本地词库补（语义翻译不占西柚额度，缺的由 AI 对话补）
+    trans: Dict[str, str] = {t: _tr.zh_of_term(t) for t in show_terms}
     kinfo: Dict[str, Dict[str, Any]] = {}
-    if cli is not None and show_terms:
-        try:
-            trans = cli.translate(show_terms) or {}
-        except Exception as exc:  # noqa: BLE001
-            warnings.append(f"西柚翻译失败：{exc}")
-        try:
-            kinfo = cli.keyword_info(show_terms, country=country) or {}
-        except Exception as exc:  # noqa: BLE001
-            warnings.append(f"西柚词指标失败：{exc}")
+    if cli is not None:
+        # 西柚只给「新增推荐词」（投前体检）与「1 单词」（定生死）补指标；本地已出单好词 / 0 单废词不占额度
+        enrich_terms: List[str] = []
+        seen_enrich = set()
+        for x in add_cands:
+            low = x["term"].lower()
+            if low not in seen_enrich:
+                seen_enrich.add(low)
+                enrich_terms.append(x["term"])
+        for x in buckets["delete"][:limit]:
+            if x["orders"] == 1:
+                low = x["term"].lower()
+                if low not in seen_enrich:
+                    seen_enrich.add(low)
+                    enrich_terms.append(x["term"])
+        if enrich_terms:
+            try:
+                kinfo = cli.keyword_info(enrich_terms, country=country) or {}
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"西柚词指标失败：{exc}")
 
     def _row(term: str, action: str, reason: str, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         info = kinfo.get(term.lower())
         fields = _info_fields(info)
         brand = wq._detect_brand(term)
-        zh = trans.get(term) or fields.get("xiyou_zh") or ""
+        zh = fields.get("xiyou_zh") or trans.get(term) or ""
         b = base or {}
         orders = b.get("orders", 0)
         cost = b.get("cost", 0.0)
@@ -648,11 +661,10 @@ def fbm_words(
             cand_list = list(cand.values())
             terms_all = [c["term"] for c in cand_list]
             kinfo: Dict[str, Dict[str, Any]] = {}
-            trans: Dict[str, str] = {}
+            trans: Dict[str, str] = {t: _tr.zh_of_term(t) for t in terms_all}
             if cli is not None:
                 try:
                     kinfo = cli.keyword_info(terms_all, country=country) or {}
-                    trans = cli.translate(terms_all) or {}
                 except Exception as exc:  # noqa: BLE001
                     warnings.append(f"{parent}：西柚词指标失败：{exc}")
             pool: List[Dict[str, Any]] = []
@@ -669,7 +681,7 @@ def fbm_words(
                     continue
                 c2 = dict(c)
                 c2.update(f)
-                c2["zh"] = trans.get(c["term"]) or f.get("xiyou_zh") or ""
+                c2["zh"] = f.get("xiyou_zh") or trans.get(c["term"]) or ""
                 c2["affordable_cpc"] = affordable
                 c2["fbm_cpc_text"] = _cpc_text(bid)
                 pool.append(c2)
@@ -950,7 +962,7 @@ def competitor_lookup(
             kinfo = cli.keyword_info([q], country=country) or {}
             f = _info_fields(kinfo.get(q.lower()))
             keyword_info_block = {
-                "keyword": q, "zh": (cli.translate([q]) or {}).get(q, "") or f.get("xiyou_zh", ""),
+                "keyword": q, "zh": f.get("xiyou_zh") or _tr.zh_of_term(q),
                 "weekly_search_volume": f["weekly_search_volume"],
                 "suggested_bid": f["suggested_bid"],
                 "fbm_cpc_text": _cpc_text(f["suggested_bid"]),
@@ -1079,16 +1091,16 @@ def competitor_lookup(
         })
     if terms:
         words = [t["word"] for t in terms]
+        trans = {w: _tr.zh_of_term(w) for w in words}
+        kinfo = {}
         try:
-            trans = cli.translate(words) or {}
             kinfo = cli.keyword_info(words, country=country) or {}
         except Exception as exc:  # noqa: BLE001
-            trans, kinfo = {}, {}
-            warnings.append(f"西柚补全失败：{exc}")
+            warnings.append(f"西柚词指标失败：{exc}")
         for t in terms:
             f = _info_fields(kinfo.get(t["word"].lower()))
             if not t["zh"]:
-                t["zh"] = trans.get(t["word"]) or f.get("xiyou_zh") or ""
+                t["zh"] = f.get("xiyou_zh") or trans.get(t["word"]) or ""
             t["weekly_search_volume"] = f["weekly_search_volume"]
             t["suggested_bid"] = f["suggested_bid"]
             t["fbm_cpc_text"] = _cpc_text(f["suggested_bid"])

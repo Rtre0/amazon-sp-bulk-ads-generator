@@ -664,3 +664,29 @@ def match_first_nouns_batch(names: Iterable[str]) -> Dict[str, str]:
         for n in names
         if n is not None and str(n).strip()
     }
+
+
+def zh_of_term(text: Any) -> str:
+    """搜索词 / 短语 → 中文（只用本地词库，不调外部翻译）。
+
+    整词命中返回完整中文；只命中部分名词时返回 ``≈`` + 命中的中文（提示这是部分匹配），
+    供人工或 AI 对话再补全。语义翻译与品牌词判断不占西柚额度。
+    """
+    t = str(text or "").strip()
+    if not t:
+        return ""
+    d = noun_matcher.export_dictionary()
+    if t in d:
+        return str(d[t])
+    try:
+        keys = noun_matcher.keys_in(t)
+    except Exception:  # noqa: BLE001
+        keys = []
+    zhs: List[str] = []
+    for item in keys or []:
+        zh = item[1] if isinstance(item, (list, tuple)) and len(item) > 1 else ""
+        if zh and zh not in zhs:
+            zhs.append(str(zh))
+    if not zhs:
+        return ""
+    return "≈" + " / ".join(zhs)

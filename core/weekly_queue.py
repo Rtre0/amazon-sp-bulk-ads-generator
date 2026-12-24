@@ -46,6 +46,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import database as db
 from core import paths
+from core import translator as _tr
 
 # ---- 默认阈值（与 SOP v2.1 第 05 节速查卡一致） ----
 DEFAULT_DAYS = 14
@@ -1987,14 +1988,15 @@ def enrich_with_xiyou(
         trans: Dict[str, str] = {}
         kinfo: Dict[str, Dict[str, Any]] = {}
         if keywords:
-            trans = cli.translate(keywords) or {}
+            # 中文用本地词库 + keyword_info 自带的中文，不额外调西柚翻译（省额度）
+            trans = {k: _tr.zh_of_term(k) for k in keywords}
             kinfo = cli.keyword_info(keywords, country=country) or {}
 
         def apply_common(row: Dict[str, Any], term: str) -> Optional[Dict[str, Any]]:
             low = str(term or "").lower()
             info = kinfo.get(low)
             fields = _info_fields(info)
-            zh = trans.get(term) or fields.get("xiyou_search_term_zh") or ""
+            zh = fields.get("xiyou_search_term_zh") or trans.get(term) or ""
             row["search_term_zh"] = zh
             row["xiyou_search_term_zh"] = fields.pop("xiyou_search_term_zh", "")
             row.update(fields)

@@ -27,6 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from core import database as db
 from core import paths
 from core import weekly_queue as wq
+from core import translator as _tr
 
 # ---- 阈值（SOP v2.1 进攻端） ----
 MIN_MAIN_ORDERS = 5             # 主力父 SKU：近 30 天出单 ≥ 5
@@ -556,8 +557,8 @@ def build_attack(
     kinfo: Dict[str, Dict[str, Any]] = {}
     trans: Dict[str, str] = {}
     if cli is not None and all_terms:
+        trans = {t: _tr.zh_of_term(t) for t in all_terms}
         try:
-            trans = cli.translate(all_terms) or {}
             kinfo = cli.keyword_info(all_terms, country=country) or {}
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"西柚关键词基础指标调用失败：{exc}")
@@ -615,7 +616,7 @@ def build_attack(
                 "affordable": affordable, "local_orders": c["local_orders"],
                 "local_shops": c["local_shops"], "local_avg_cpc": c.get("local_avg_cpc"),
                 "xiyou_traffic": c.get("xiyou_traffic"),
-                "zh": trans.get(term) or (info.get("searchTermZh") if info else "") or c.get("xiyou_zh") or "",
+                "zh": (info.get("searchTermZh") if info else "") or trans.get(term) or c.get("xiyou_zh") or "",
                 "aba_rank": _int(aba.get("searchFrequencyRank")) if aba.get("searchFrequencyRank") is not None else None,
                 "difficulty": info.get("competitiveDifficulty"),
             })
