@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>广告工具箱 · 极简版（只读）</title>
+<style>
+  :root {
+    --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --sub: #6e6e73; --line: #e5e5ea;
+    --accent: #0071e3; --accent-soft: #e8f2fd; --green: #1f8a4c; --green-soft: #e8f6ee;
+    --red: #c92a2a; --red-soft: #fdecec; --amber: #a16207; --amber-soft: #fdf3dc;
+    --blue: #1d4ed8; --blue-soft: #e8effd; --purple: #6d28d9; --purple-soft: #f1ebfd;
+    --radius: 14px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.5; }
+  header { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.86);
+    backdrop-filter: saturate(180%) blur(16px); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; gap: 16px; }
+  .brand { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+  .badge-ro { font-size: 11px; color: var(--green); background: var(--green-soft); border: 1px solid #bfe5ce;
+    padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .tabs { display: flex; gap: 6px; margin-left: 8px; flex-wrap: wrap; }
+  .tab { border: 0; background: transparent; padding: 8px 14px; border-radius: 10px; font-size: 13.5px;
+    font-weight: 600; color: var(--sub); cursor: pointer; }
+  .tab:hover { background: #ececf0; color: var(--text); }
+  .tab.active { background: var(--text); color: #fff; }
+  .spacer { flex: 1; }
+  .btn { border: 0; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+    cursor: pointer; background: #ececf0; color: var(--text); }
+  .btn:hover { background: #e2e2e8; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #0062c4; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); }
+  main { max-width: 1180px; margin: 0 auto; padding: 18px 20px 96px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 16px; margin-bottom: 14px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--sub); }
+  .field input, .field select { border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px;
+    font-size: 13px; background: #fff; color: var(--text); min-width: 130px; }
+  .field input:focus, .field select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .hint { font-size: 12px; color: var(--sub); margin: 8px 0 0; }
+  .err { color: var(--red); background: var(--red-soft); border: 1px solid #f5c2c2; padding: 8px 12px;
+    border-radius: 10px; font-size: 13px; margin-top: 10px; display: none; white-space: pre-wrap; }
+  .loading { color: var(--accent); font-size: 13px; margin-top: 10px; display: none; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .group { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); overflow: hidden; }
+  .group-head { padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    border-bottom: 1px solid var(--line); }
+  .group-title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+  .pill.green { color: var(--green); background: var(--green-soft); }
+  .pill.red { color: var(--red); background: var(--red-soft); }
+  .pill.blue { color: var(--blue); background: var(--blue-soft); }
+  .pill.amber { color: var(--amber); background: var(--amber-soft); }
+  .pill.purple { color: var(--purple); background: var(--purple-soft); }
+  .pill.gray { color: var(--sub); background: #ececf0; }
+  .table-wrap { overflow: auto; max-height: 460px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { position: sticky; top: 0; background: #fafafc; color: var(--sub); font-weight: 600; text-align: left;
+    padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
+  td { padding: 8px 10px; border-bottom: 1px solid #f0f0f3; vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #fafafd; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .word { font-weight: 600; color: var(--text); word-break: break-word; }
+  .why { color: var(--sub); font-size: 12px; }
+  .empty { padding: 18px 14px; color: var(--sub); font-size: 13px; }
+  .chk { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--sub); background: #fafafc; margin-right: 4px; }
+  .tag.fbm { color: var(--green); border-color: #bfe5ce; background: var(--green-soft); }
+  .tag.fba { color: var(--sub); }
+  .tag.warn { color: var(--amber); border-color: #f1d59a; background: var(--amber-soft); }
+  .parent-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden; }
+  .parent-head { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap;
+    gap: 8px 16px; align-items: center; background: #fbfbfd; }
+  .parent-name { font-weight: 700; font-size: 13.5px; }
+  .kv { font-size: 12px; color: var(--sub); }
+  .kv b { color: var(--text); }
+  .subhead { padding: 8px 14px; font-size: 12px; font-weight: 700; color: var(--sub); background: #fafafc;
+    border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+  .parent-list { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px;
+    margin-top: 10px; background: #fff; }
+  .pl-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid #f0f0f3;
+    cursor: pointer; font-size: 13px; }
+  .pl-row:hover { background: #fafafd; }
+  .pl-row .sku { font-weight: 700; min-width: 76px; }
+  .pl-row .theme { color: var(--sub); min-width: 70px; }
+  .pl-row .meta { color: var(--sub); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  .comp-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 14px 16px; margin-bottom: 14px; }
+  .comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 8px; }
+  .comp-cell { background: #fafafc; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .comp-cell .k { font-size: 11px; color: var(--sub); }
+  .comp-cell .v { font-size: 14px; font-weight: 700; margin-top: 2px; }
+  .bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; background: rgba(255,255,255,.94);
+    backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding: 10px 20px; display: none; }
+  .bottom-inner { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
+  .bottom-info { font-size: 13px; color: var(--sub); }
+  .bottom-info b { color: var(--text); }
+  .drawer-mask { position: fixed; inset: 0; background: rgba(0,0,0,.18); z-index: 40; display: none; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw); background: #fff; z-index: 41;
+    box-shadow: -8px 0 30px rgba(0,0,0,.12); transform: translateX(100%); transition: transform .2s ease;
+    display: flex; flex-direction: column; }
+  .drawer.open { transform: translateX(0); }
+  .drawer-mask.open { display: block; }
+  .drawer-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center;
+    justify-content: space-between; }
+  .drawer-head h3 { margin: 0; font-size: 15px; }
+  .drawer-body { overflow: auto; padding: 12px 16px 24px; flex: 1; }
+  details.audit { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; background: #fbfbfd; }
+  details.audit > summary { padding: 10px 12px; cursor: pointer; font-weight: 600; font-size: 13px; list-style: none; }
+  details.audit > summary::-webkit-details-marker { display: none; }
+  details.audit > summary::before { content: "▸ "; color: var(--sub); }
+  details.audit[open] > summary::before { content: "▾ "; }
+  details.audit .inner { padding: 0 12px 12px; font-size: 12.5px; color: var(--sub); }
+  details.audit .inner table { font-size: 12px; }
+  .modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 50; display: none;
+    align-items: center; justify-content: center; padding: 20px; }
+  .modal-mask.open { display: flex; }
+  .modal { background: #fff; border-radius: 16px; width: min(860px, 96vw); max-height: 88vh; display: flex;
+    flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between;
+    align-items: center; }
+  .modal-head h3 { margin: 0; font-size: 15px; }
+  .modal-body { padding: 14px 18px; overflow: auto; }
+  .modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: flex-end; }
+  .plan-text { width: 100%; min-height: 260px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.55; color: var(--text); }
+  .banner { display: none; background: var(--amber-soft); color: var(--amber); border: 1px solid #f1d59a;
+    padding: 8px 12px; border-radius: 10px; font-size: 12.5px; margin-bottom: 12px; }
+  .offline .banner { display: block; }
+  .hidden { display: none !important; }
+  .section-title { font-size: 13.5px; font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .note-line { font-size: 12px; color: var(--sub); margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <span class="brand">广告工具箱</span>
+    <span class="badge-ro">只读 · 不会直接改线上广告</span>
+    <div class="tabs">
+      <button class="tab active" data-tab="words">① 一键优化词库</button>
+      <button class="tab" data-tab="fbm">② 给产品找 FBM 词 &amp; 开广告</button>
+      <button class="tab" data-tab="comp">③ 反查竞品</button>
+    </div>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="openAudit">高级 / 审计</button>
+  </div>
+</header>
+
+<main>
+  <div class="banner" id="banner">未连接本地服务（请先运行 start.bat 启动 8000 端口）。页面需要本地后端才能调用西柚与读取数据。</div>
+
+  <!-- ============ ① 一键优化词库 ============ -->
+  <section id="tab-words">
+    <div class="panel">
+      <div class="controls">
+        <div class="field"><span>店铺</span>
+          <select id="w-shop"></select>
+        </div>
+        <div class="field"><span>主题（按主题聚合搜索词）</span>
+          <select id="w-theme"></select>
+        </div>
+        <button class="btn primary" id="w-run">一键优化词库</button>
+        <button class="btn" id="w-all-themes">不限主题（整店）</button>
+      </div>
+      <p class="hint">后端会调西柚补全中文翻译、周搜索量与 FBM 折算 CPC（建议竞价 × 0.5~0.6），只读给出 4 组结果：保留好词 / 建议删除废词 / 新增推荐词 / 竞品品牌词标红。</p>
+      <div class="err" id="w-err"></div>
+      <div class="loading" id="w-loading">正在调西柚补全并整理词库，请稍候…</div>
+    </div>
+    <div id="w-result"></div>
+  </section>
+
+  <!-- ============ ② 给产品找 FBM 词 & 开广告 ============ -->
+  <section id="tab-fbm" class="hidden">
+    <div class="panel">
+      <div class="controls">
+        <div class="field"><span>店铺</span>
+          <select id="f-shop"></select>
+        </div>
+        <div class="field"><span>默认估算毛利率 %（不再用赛狐未扣成本毛利踢品）</span>
+          <input id="f-margin" type="number" min="5" max="90" step="1" value="35" style="width:120px">
+        </div>
+        <div class="field"><span>每个品最多推荐词数</span>
+          <select id="f-maxw"><option>3</option><option>4</option><option selected>5</option></select>
+        </div>
+        <div class="field"><span>每个品最多 ASIN 数</span>
+          <select id="f-maxa"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select>
+        </div>
+        <button class="btn primary" id="f-run" disabled>找 FBM 词 &amp; 竞品 ASIN</button>
+      </div>
+      <p class="hint">勾选要推的父 SKU（不再因为「毛利 &gt;65% 未核实」被踢掉，按你填的毛利率算目标 ACOS 与可承受 CPC），系统给每个品最推荐的 3~5 个 Exact 词 + 1~5 个高价有流量非 Prime 竞品 ASIN（1 个也列）。</p>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+        <input id="f-search" placeholder="搜索父 SKU / 主题 / 品名…" style="flex:1;border:1px solid var(--line);border-radius:9px;padding:7px 10px;font-size:13px">
+        <span class="kv" id="f-count">已选 0 个</span>
+      </div>
+      <div class="parent-list" id="f-parents"></div>
+      <div class="err" id="f-err"></div>
+      <div class="loading" id="f-loading">正在调西柚找词与筛竞品 ASIN，请稍候…</div>
+    </div>
+    <div id="f-result"></div>
+  </section>
+
+  <!-- ============ ③ 反查竞品 ============ -->
+  <section id="tab-comp" class="hidden">
+    <div class="panel">
+      <div class="controls">
+        <div class="field" style="flex:1;min-width:240px"><span>竞品 ASIN 或核心词</span>
+          <input id="c-query" placeholder="例如 B0XXXXXXXX 或 サイドテーブル" style="min-width:260px">
+        </div>
+        <div class="field"><span>我的店铺（判断覆盖 &amp; 可承受 CPC）</span>
+          <select id="c-shop"></select>
+        </div>
+        <div class="field"><span>默认估算毛利率 %</span>
+          <input id="c-margin" type="number" min="5" max="90" step="1" value="35" style="width:110px">
+        </div>
+        <button class="btn primary" id="c-run">反查竞品</button>
+      </div>
+      <p class="hint">调西柚反查该竞品的自然词 / 广告词 / 价格与配送，只标出「我还没覆盖且 FBM 投得起」的词（建议竞价 × 0.5 ≤ 可承受 CPC）。</p>
+      <div class="err" id="c-err"></div>
+      <div class="loading" id="c-loading">正在调西柚反查，请稍候…</div>
+    </div>
+    <div id="c-result"></div>
+  </section>
+</main>
+
+<div class="bottom-bar" id="bottomBar">
+  <div class="bottom-inner">
+    <span class="bottom-info" id="bottomInfo">已选 <b>0</b> 个词 · <b>0</b> 个 ASIN</span>
+    <span class="spacer"></span>
+    <button class="btn" id="clearSel">清空勾选</button>
+    <button class="btn primary" id="genPlan">勾选生成广告计划</button>
+  </div>
+</div>
+
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <h3>高级 / 审计</h3>
+    <button class="btn ghost" id="closeAudit">关闭</button>
+  </div>
+  <div class="drawer-body">
+    <p class="hint" style="margin-top:0">平时不用看这里：漏斗统计、口径说明、TACOS 观察、MCP 账单、重复活动排查都默认折叠收在这里。</p>
+    <div id="auditBody"></div>
+  </div>
+</aside>
+
+<div class="modal-mask" id="planMask">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>广告计划（只读预览 · 未推送）</h3>
+      <button class="btn ghost" id="closePlan">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" style="margin-top:0">按你勾选的词与 ASIN 生成计划：每个词 1 条 Exact 活动（单活动 1 词，起步预算 ¥300/天）；每个父体 1 条截留活动打包所选 ASIN（起步预算 ¥300/天）。</p>
+      <textarea class="plan-text" id="planText" readonly></textarea>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="copyPlan">复制计划</button>
+      <button class="btn primary" id="downloadPlan">下载计划</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const API = location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = (v) => (v == null || v === '' || isNaN(Number(v))) ? '—' : '¥' + Number(v).toFixed(2);
+  const money0 = (v) => (v == null || v === '' || isNaN(Number(v))) ? '—' : '¥' + Math.round(Number(v)).toLocaleString();
+  const pct = (v) => (v == null || v === '' || isNaN(Number(v))) ? '—' : (Number(v) * 100).toFixed(0) + '%';
+  const num = (v) => (v == null || v === '' || isNaN(Number(v))) ? '—' : Number(v).toLocaleString();
+
+  const state = {
+    tab: 'words', shopId: '', options: null, fbmOptions: null, words: null, fbm: null, comp: null,
+    selectedParents: new Set(), selectedWords: new Map(), selectedAsins: new Map(),
+  };
+
+  async function api(path, opts) {
+    const res = await fetch(API + path, opts);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || d.ok === false) throw new Error(d.error || d.detail || ('请求失败 ' + res.status));
+    return d;
+  }
+  function showErr(id, msg) { const el = $(id); el.textContent = msg || ''; el.style.display = msg ? 'block' : 'none'; }
+  function showLoading(id, on) { $(id).style.display = on ? 'block' : 'none'; }
+
+  // ---------- 初始化：店铺 / 主题 / 父 SKU ----------
+  let shops = [];
+  async function loadShops() {
+    try {
+      const d = await api('/api/shops');
+      shops = (d.shops || []).map((s) => ({ shop_id: String(s.shop_id), shop_name: s.shop_name || String(s.shop_id) }));
+    } catch (e) {
+      document.body.classList.add('offline');
+      shops = [];
+      return;
+    }
+    if (!shops.length) { document.body.classList.add('offline'); return; }
+    ['w-shop', 'f-shop', 'c-shop'].forEach((id) => {
+      const el = $(id);
+      el.innerHTML = shops.map((s) => `<option value="${esc(s.shop_id)}">${esc(s.shop_name)}（${esc(s.shop_id)}）</option>`).join('');
+    });
+    const preferred = shops.find((s) => s.shop_id === '509513') || shops[0];
+    ['w-shop', 'f-shop', 'c-shop'].forEach((id) => { $(id).value = preferred.shop_id; });
+    state.shopId = preferred.shop_id;
+    await Promise.all([loadThemeOptions(), loadParentOptions()]);
+  }
+
+  async function loadThemeOptions() {
+    const sid = $('w-shop').value;
+    const sel = $('w-theme');
+    try {
+      const d = await api('/api/toolbox/options?shop_id=' + encodeURIComponent(sid));
+      state.options = d;
+      const themes = d.themes || [];
+      sel.innerHTML = themes.map((t) => `<option value="${esc(t.theme)}">${esc(t.theme)}（${t.parents} 个父体）</option>`).join('')
+        + '<option value="">不限主题（整店）</option>';
+      if (themes.length) sel.value = themes[0].theme;
+    } catch (e) {
+      sel.innerHTML = '<option value="">（加载主题失败）</option>';
+    }
+  }
+
+  let parentRows = [];
+  async function loadParentOptions() {
+    const sid = $('f-shop').value;
+    $('f-parents').innerHTML = '<div class="empty">正在加载父 SKU 列表…</div>';
+    try {
+      const d = await api('/api/toolbox/options?shop_id=' + encodeURIComponent(sid));
+      parentRows = d.parents || [];
+      state.fbmOptions = d;
+      renderParentList();
+    } catch (e) {
+      $('f-parents').innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
+    }
+  }
+  function renderParentList() {
+    const kw = ($('f-search').value || '').trim().toLowerCase();
+    const list = parentRows.filter((p) => !kw || [p.parent_sku, p.theme, p.parent_name].some((x) => String(x || '').toLowerCase().includes(kw)));
+    const box = $('f-parents');
+    if (!list.length) { box.innerHTML = '<div class="empty">没有匹配的父 SKU</div>'; updateSelectedCount(); return; }
+    box.innerHTML = list.slice(0, 200).map((p) => {
+      const checked = state.selectedParents.has(p.parent_sku) ? 'checked' : '';
+      return `<label class="pl-row">
+        <input type="checkbox" class="chk f-parent-chk" data-sku="${esc(p.parent_sku)}" ${checked}>
+        <span class="sku">${esc(p.parent_sku)}</span>
+        <span class="theme">${esc(p.theme || '—')}</span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub);font-size:12px">${esc(p.parent_name || '')}</span>
+        <span class="meta">${money0(p.our_price)} · 出单 ${p.orders || 0}${p.margin_suspect ? ' · 毛利异常(可推)' : ''}</span>
+      </label>`;
+    }).join('');
+    box.querySelectorAll('.f-parent-chk').forEach((el) => {
+      el.addEventListener('change', () => {
+        if (el.checked) state.selectedParents.add(el.dataset.sku); else state.selectedParents.delete(el.dataset.sku);
+        updateSelectedCount();
+      });
+    });
+    updateSelectedCount();
+  }
+  function updateSelectedCount() {
+    const n = state.selectedParents.size;
+    $('f-count').textContent = `已选 ${n} 个父 SKU`;
+    $('f-run').disabled = n === 0;
+  }
+
+  // ---------- Tab 切换 ----------
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.tab = btn.dataset.tab;
+      document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
+      ['words', 'fbm', 'comp'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== state.tab));
+      updateBottomBar();
+    });
+  });
+
+  // ---------- ① 词库优化 ----------
+  $('w-shop').addEventListener('change', loadThemeOptions);
+  $('w-all-themes').addEventListener('click', () => { $('w-theme').value = ''; runWordOptimize(); });
+  $('w-run').addEventListener('click', runWordOptimize);
+
+  async function runWordOptimize() {
+    showErr('w-err', ''); showLoading('w-loading', true); $('w-result').innerHTML = '';
+    const sid = $('w-shop').value, theme = $('w-theme').value;
+    try {
+      const qs = new URLSearchParams({ shop_id: sid, theme: theme, enrich: '1', limit: '80' });
+      const d = await api('/api/toolbox/word-optimize?' + qs.toString());
+      state.words = d;
+      renderWords(d);
+    } catch (e) {
+      showErr('w-err', e.message);
+    } finally { showLoading('w-loading', false); }
+  }
+
+  function wordTable(rows, group, opts) {
+    opts = opts || {};
+    if (!rows || !rows.length) return '<div class="empty">' + esc(opts.empty || '暂无') + '</div>';
+    const head = `<thead><tr>
+      <th style="width:34px"><input type="checkbox" class="chk w-all" data-group="${esc(group)}" title="全选"></th>
+      <th>词</th><th>中文意思</th><th class="num">周搜索量</th><th class="num">建议出价</th><th>为什么</th>
+    </tr></thead>`;
+    const body = rows.map((r, i) => {
+      const key = group + '|' + r.word;
+      const ck = state.selectedWords.has(key) ? 'checked' : '';
+      return `<tr>
+        <td><input type="checkbox" class="chk w-chk" data-group="${esc(group)}" data-idx="${i}" ${ck}></td>
+        <td class="word">${esc(r.word)}${r.brand_term ? ` <span class="pill red">品牌词 ${esc(r.brand_term)}</span>` : ''}</td>
+        <td>${esc(r.zh || '—')}</td>
+        <td class="num">${num(r.weekly_search_volume)}</td>
+        <td class="num">${money(r.suggested_bid)}<div class="why">FBM ${esc(r.fbm_cpc_text || '—')}</div></td>
+        <td class="why">${esc(r.reason || '')}</td>
+      </tr>`;
+    }).join('');
+    return `<div class="table-wrap"><table>${head}<tbody>${body}</tbody></table></div>`;
+  }
+
+  function renderWords(d) {
+    const g = d.groups || {};
+    const meta = `<div class="panel" style="padding:12px 16px">
+      <div style="display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center">
+        <span class="section-title" style="margin:0">${esc(d.shop_name || d.shop_id)}${d.theme ? ' · 主题「' + esc(d.theme) + '」' : ' · 整店'}</span>
+        <span class="kv">覆盖父体 <b>${(d.counts || {}).parents || 0}</b> 个 · 搜索词 <b>${(d.counts || {}).terms_total || 0}</b> 个</span>
+        <span class="kv">西柚：调用 <b>${(d.xiyou || {}).calls || 0}</b> 次 · 缓存命中 <b>${(d.xiyou || {}).cache_hits || 0}</b> · 新增 <b>${(d.xiyou || {}).credits_spent || 0}</b> credits</span>
+      </div>
+      <div class="note-line">${esc(d.note || '')}</div>
+    </div>`;
+    const card = (title, pill, rows, group, empty) => `
+      <div class="group">
+        <div class="group-head">
+          <span class="group-title">${title} <span class="pill ${pill.cls}">${rows.length} 个</span></span>
+        </div>
+        ${wordTable(rows, group, { empty })}
+      </div>`;
+    $('w-result').innerHTML = meta + `
+      <div class="grid2">
+        ${card('保留好词', { cls: 'green' }, g.keep || [], 'keep', '当前范围没有出单好词')}
+        ${card('建议删除废词', { cls: 'red' }, g.delete || [], 'delete', '没有需要删除的废词')}
+        ${card('新增推荐词', { cls: 'blue' }, g.add || [], 'add', '没有可推荐的新词（西柚无指标或都已覆盖）')}
+        ${card('竞品品牌词（标红）', { cls: 'amber' }, g.brand || [], 'brand', '没有识别到竞品品牌词')}
+      </div>`;
+    bindWordChecks(d);
+  }
+
+  function bindWordChecks(d) {
+    const groups = d.groups || {};
+    document.querySelectorAll('.w-chk').forEach((el) => {
+      el.addEventListener('change', () => {
+        const row = (groups[el.dataset.group] || [])[Number(el.dataset.idx)];
+        if (!row) return;
+        const key = el.dataset.group + '|' + row.word;
+        if (el.checked) state.selectedWords.set(key, { parent: (d.shop_name || '') + '·' + (d.theme || '整店'), keyword: row.word, zh: row.zh, bid: row.suggested_bid, budget: 300, action: row.action, group: el.dataset.group });
+        else state.selectedWords.delete(key);
+        updateBottomBar();
+      });
+    });
+    document.querySelectorAll('.w-all').forEach((el) => {
+      el.addEventListener('change', () => {
+        const grp = el.dataset.group;
+        document.querySelectorAll(`.w-chk[data-group="${grp}"]`).forEach((c) => {
+          if (c.checked !== el.checked) { c.checked = el.checked; c.dispatchEvent(new Event('change')); }
+        });
+      });
+    });
+  }
+
+  // ---------- ② FBM 词 & 竞品 ASIN ----------
+  $('f-shop').addEventListener('change', () => { state.selectedParents = new Set(); loadParentOptions(); });
+  $('f-search').addEventListener('input', renderParentList);
+  $('f-run').addEventListener('click', runFbm);
+
+  async function runFbm() {
+    const skus = Array.from(state.selectedParents);
+    if (!skus.length) { showErr('f-err', '请至少勾选一个父 SKU'); return; }
+    showErr('f-err', ''); showLoading('f-loading', true); $('f-result').innerHTML = '';
+    const body = {
+      shop_id: $('f-shop').value, parent_skus: skus,
+      margin: Number($('f-margin').value || 35) / 100,
+      max_words: Number($('f-maxw').value || 5), max_asins: Number($('f-maxa').value || 5),
+      enrich: 1, budget: 1500,
+    };
+    try {
+      const d = await api('/api/toolbox/fbm-words', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      state.fbm = d;
+      renderFbm(d);
+    } catch (e) {
+      showErr('f-err', e.message);
+    } finally { showLoading('f-loading', false); }
+  }
+
+  function renderFbm(d) {
+    const parents = d.parents || [];
+    const top = `<div class="panel" style="padding:12px 16px">
+      <div style="display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center">
+        <span class="section-title" style="margin:0">${esc(d.shop_name || d.shop_id)} · 估算毛利率 ${pct(d.margin)} → 目标 ACOS ${pct(d.target_acos)}</span>
+        <span class="kv">西柚：调用 <b>${(d.xiyou || {}).calls || 0}</b> 次 · 缓存命中 <b>${(d.xiyou || {}).cache_hits || 0}</b> · 新增 <b>${(d.xiyou || {}).credits_spent || 0}</b> credits</span>
+      </div>
+      ${(d.warnings || []).length ? `<div class="note-line" style="color:var(--amber)">${esc((d.warnings || []).join('；'))}</div>` : ''}
+      <div class="note-line">${esc(d.note || '')}</div>
+    </div>`;
+    if (!parents.length) { $('f-result').innerHTML = top + '<div class="panel"><div class="empty">没有可处理的父 SKU</div></div>'; return; }
+    const cards = parents.map((p, pi) => {
+      const words = p.words || [], asins = p.asins_found || [];
+      const wRows = words.length ? `<div class="table-wrap"><table>
+        <thead><tr>
+          <th style="width:34px"><input type="checkbox" class="chk f-w-all" data-p="${pi}" title="全选"></th>
+          <th>推荐 Exact 词</th><th>中文意思</th><th class="num">周搜索量</th><th class="num">建议出价</th><th>为什么推荐</th>
+        </tr></thead><tbody>
+        ${words.map((w, wi) => {
+          const key = 'fbmw|' + p.parent_sku + '|' + w.keyword;
+          const ck = state.selectedWords.has(key) ? 'checked' : '';
+          return `<tr>
+            <td><input type="checkbox" class="chk f-w-chk" data-p="${pi}" data-i="${wi}" ${ck}></td>
+            <td class="word">${esc(w.keyword)}</td>
+            <td>${esc(w.zh || '—')}</td>
+            <td class="num">${num(w.weekly_search_volume)}</td>
+            <td class="num">${money(w.suggested_bid)}<div class="why">FBM ${esc(w.fbm_cpc_text || '—')} ≤ 可承受 ${money(w.affordable_cpc)}</div></td>
+            <td class="why">${esc(w.reason || '')}</td>
+          </tr>`;
+        }).join('')}
+        </tbody></table></div>` : '<div class="empty">这个品暂时没有通过 4 道过滤的 Exact 词（可放宽毛利率再试，或看右上角审计抽屉）</div>';
+      const aRows = asins.length ? `<div class="table-wrap"><table>
+        <thead><tr>
+          <th style="width:34px"><input type="checkbox" class="chk f-a-all" data-p="${pi}" title="全选"></th>
+          <th>竞品 ASIN</th><th>配送 / 品牌</th><th class="num">售价（价差）</th><th class="num">流量 / 30天单</th><th class="num">建议 bid</th><th>为什么</th>
+        </tr></thead><tbody>
+        ${asins.map((a, ai) => {
+          const key = 'fbma|' + p.parent_sku + '|' + a.asin;
+          const ck = state.selectedAsins.has(key) ? 'checked' : '';
+          return `<tr>
+            <td><input type="checkbox" class="chk f-a-chk" data-p="${pi}" data-i="${ai}" ${ck}></td>
+            <td class="word">${esc(a.asin)}<div class="why">${esc((a.title || '').slice(0, 42))}</div></td>
+            <td><span class="tag ${a.is_fbm ? 'fbm' : 'fba'}">${esc(a.fulfillment || '?')}</span><span class="why">${esc(a.brand || '')}</span></td>
+            <td class="num">${money0(a.price)}<div class="why">高于我方 ${pct(a.price_diff)}</div></td>
+            <td class="num">${num(a.traffic_7d)} / ${num(a.orders_30d)}</td>
+            <td class="num">${money(a.suggested_bid)}</td>
+            <td class="why">${esc(a.reason || '')}</td>
+          </tr>`;
+        }).join('')}
+        </tbody></table></div>` : '<div class="empty">这个品暂时没筛到符合条件的竞品 ASIN（要么已被覆盖，要么价格/配送不达标）</div>';
+      return `<div class="parent-card">
+        <div class="parent-head">
+          <span class="parent-name">${esc(p.parent_sku)}</span>
+          <span class="tag">${esc(p.theme || '未分类')}</span>
+          <span class="kv">均价 <b>${money0(p.our_price)}</b></span>
+          <span class="kv">目标 ACOS <b>${pct(p.target_acos)}</b></span>
+          <span class="kv">可承受 CPC <b>${money(p.affordable_cpc)}</b></span>
+          <span class="kv">现有 Exact 活动 <b>${p.exact_campaigns}</b></span>
+          <span class="kv" style="margin-left:auto">${esc((p.parent_name || '').slice(0, 28))}</span>
+        </div>
+        <div class="subhead"><span>Exact 推荐词（${words.length} 个）</span><span>最多 ¥${(d.thresholds || {}).exact_start_budget || 300}/天起步</span></div>
+        ${wRows}
+        <div class="subhead"><span>高价有流量非 Prime 竞品 ASIN（${asins.length} 个，1 个也列）</span><span>同父体打包成 1 条截留活动</span></div>
+        ${aRows}
+      </div>`;
+    }).join('');
+    $('f-result').innerHTML = top + cards;
+    bindFbmChecks(d);
+  }
+
+  function bindFbmChecks(d) {
+    const parents = d.parents || [];
+    document.querySelectorAll('.f-w-chk').forEach((el) => {
+      el.addEventListener('change', () => {
+        const p = parents[Number(el.dataset.p)], w = p && (p.words || [])[Number(el.dataset.i)];
+        if (!w) return;
+        const key = 'fbmw|' + p.parent_sku + '|' + w.keyword;
+        if (el.checked) state.selectedWords.set(key, { parent: p.parent_sku, shop: p.shop_name, keyword: w.keyword, zh: w.zh, bid: w.suggested_bid, budget: 300, action: '建 Exact（单活动 1 词）' });
+        else state.selectedWords.delete(key);
+        updateBottomBar();
+      });
+    });
+    document.querySelectorAll('.f-a-chk').forEach((el) => {
+      el.addEventListener('change', () => {
+        const p = parents[Number(el.dataset.p)], a = p && (p.asins_found || [])[Number(el.dataset.i)];
+        if (!a) return;
+        const key = 'fbma|' + p.parent_sku + '|' + a.asin;
+        if (el.checked) state.selectedAsins.set(key, { parent: p.parent_sku, shop: p.shop_name, asin: a.asin, price: a.price, fulfillment: a.fulfillment, bid: a.suggested_bid, budget: 300 });
+        else state.selectedAsins.delete(key);
+        updateBottomBar();
+      });
+    });
+    document.querySelectorAll('.f-w-all').forEach((el) => {
+      el.addEventListener('change', () => {
+        document.querySelectorAll(`.f-w-chk[data-p="${el.dataset.p}"]`).forEach((c) => {
+          if (c.checked !== el.checked) { c.checked = el.checked; c.dispatchEvent(new Event('change')); }
+        });
+      });
+    });
+    document.querySelectorAll('.f-a-all').forEach((el) => {
+      el.addEventListener('change', () => {
+        document.querySelectorAll(`.f-a-chk[data-p="${el.dataset.p}"]`).forEach((c) => {
+          if (c.checked !== el.checked) { c.checked = el.checked; c.dispatchEvent(new Event('change')); }
+        });
+      });
+    });
+  }
+
+  // ---------- ③ 反查竞品 ----------
+  $('c-run').addEventListener('click', runComp);
+  async function runComp() {
+    const q = ($('c-query').value || '').trim();
+    if (!q) { showErr('c-err', '请输入竞品 ASIN 或核心词'); return; }
+    showErr('c-err', ''); showLoading('c-loading', true); $('c-result').innerHTML = '';
+    const body = { query: q, shop_id: $('c-shop').value, margin: Number($('c-margin').value || 35) / 100, enrich: 1, budget: 500 };
+    try {
+      const d = await api('/api/toolbox/competitor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      state.comp = d;
+      renderComp(d);
+    } catch (e) {
+      showErr('c-err', e.message);
+    } finally { showLoading('c-loading', false); }
+  }
+
+  function renderComp(d) {
+    const t = d.target || {};
+    const opp = d.opportunities || [];
+    const others = (d.terms || []).filter((x) => x.status !== 'opportunity');
+    const head = `<div class="comp-card">
+      <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center">
+        <span class="section-title" style="margin:0">竞品 ${esc(t.asin)}</span>
+        <span class="tag ${t.is_fbm ? 'fbm' : 'fba'}">${esc(t.fulfillment || '?')}</span>
+        <span class="kv">品牌 <b>${esc(t.brand || '—')}</b></span>
+        <span class="kv" style="margin-left:auto">${esc((t.title || '').slice(0, 50))}</span>
+      </div>
+      <div class="comp-grid">
+        <div class="comp-cell"><div class="k">售价</div><div class="v">${money0(t.price)}</div></div>
+        <div class="comp-cell"><div class="k">评分 / 评论</div><div class="v">${t.stars == null ? '—' : t.stars + '★'} / ${t.ratings == null ? '—' : t.ratings}</div></div>
+        <div class="comp-cell"><div class="k">近 7 天流量</div><div class="v">${num(t.traffic_7d)}</div></div>
+        <div class="comp-cell"><div class="k">近 30 天单量</div><div class="v">${num(t.orders_30d)}</div></div>
+        <div class="comp-cell"><div class="k">我的可承受 CPC</div><div class="v">${money(d.affordable_cpc)}</div></div>
+      </div>
+      <div class="note-line">可承受 CPC 口径：${esc(d.affordable_note || '')}${d.keyword ? ' · 核心词「' + esc(d.keyword.keyword) + '」' + (d.keyword.zh ? '（' + esc(d.keyword.zh) + '）' : '') + ' 周搜索量 ' + num(d.keyword.weekly_search_volume) : ''}</div>
+    </div>`;
+    const oppTable = opp.length ? `<div class="group" style="margin-bottom:14px">
+      <div class="group-head"><span class="group-title">我还没覆盖 &amp; FBM 投得起 <span class="pill green">${opp.length} 个</span></span></div>
+      <div class="table-wrap"><table>
+        <thead><tr>
+          <th style="width:34px"><input type="checkbox" class="chk c-all" title="全选"></th>
+          <th>词</th><th>中文意思</th><th class="num">周搜索量</th><th class="num">建议出价</th><th class="num">FBM 折算 CPC</th><th>自然 / 广告</th><th>为什么</th>
+        </tr></thead><tbody>
+        ${opp.map((r, i) => {
+          const key = 'comp|' + r.word;
+          const ck = state.selectedWords.has(key) ? 'checked' : '';
+          return `<tr>
+            <td><input type="checkbox" class="chk c-chk" data-i="${i}" ${ck}></td>
+            <td class="word">${esc(r.word)}</td>
+            <td>${esc(r.zh || '—')}</td>
+            <td class="num">${num(r.weekly_search_volume)}</td>
+            <td class="num">${money(r.suggested_bid)}</td>
+            <td class="num">${esc(r.fbm_cpc_text || '—')}</td>
+            <td><span class="tag">自然 ${num(r.organic_traffic)}</span><span class="tag">广告 ${num(r.ad_traffic)}</span></td>
+            <td class="why">${esc(r.reason || '')}</td>
+          </tr>`;
+        }).join('')}
+        </tbody></table></div>
+    </div>` : '<div class="panel"><div class="empty">没有「未覆盖且 FBM 投得起」的词（可能都已覆盖或出价太高）</div></div>';
+    const otherTable = others.length ? `<details class="audit"><summary>其他词（已覆盖 / 投不起 / 品牌词，${others.length} 个）</summary>
+      <div class="inner" style="padding-top:0"><div class="table-wrap"><table>
+        <thead><tr><th>词</th><th>中文</th><th class="num">周搜索量</th><th class="num">建议出价</th><th>状态</th></tr></thead>
+        <tbody>${others.map((r) => `<tr>
+          <td class="word">${esc(r.word)}</td><td>${esc(r.zh || '—')}</td>
+          <td class="num">${num(r.weekly_search_volume)}</td><td class="num">${money(r.suggested_bid)}</td>
+          <td><span class="pill ${r.status === 'brand' ? 'red' : (r.status === 'covered' ? 'gray' : 'amber')}">${esc(r.status_label || r.status)}</span></td>
+        </tr>`).join('')}</tbody>
+      </table></div></div>
+    </details>` : '';
+    $('c-result').innerHTML = head + oppTable + otherTable +
+      `<div class="note-line">${esc(d.note || '')} · 西柚调用 ${(d.xiyou || {}).calls || 0} 次 / 缓存命中 ${(d.xiyou || {}).cache_hits || 0} / 新增 ${(d.xiyou || {}).credits_spent || 0} credits</div>`;
+    document.querySelectorAll('.c-chk').forEach((el) => {
+      el.addEventListener('change', () => {
+        const r = opp[Number(el.dataset.i)];
+        if (!r) return;
+        const key = 'comp|' + r.word;
+        if (el.checked) state.selectedWords.set(key, { parent: '竞品 ' + t.asin, keyword: r.word, zh: r.zh, bid: r.suggested_bid, budget: 300, action: '建 Exact 测试（单活动 1 词）' });
+        else state.selectedWords.delete(key);
+        updateBottomBar();
+      });
+    });
+    const all = document.querySelector('.c-all');
+    if (all) all.addEventListener('change', () => {
+      document.querySelectorAll('.c-chk').forEach((c) => { if (c.checked !== all.checked) { c.checked = all.checked; c.dispatchEvent(new Event('change')); } });
+    });
+  }
+
+  // ---------- 底部勾选条 & 生成计划 ----------
+  function updateBottomBar() {
+    const nw = state.selectedWords.size, na = state.selectedAsins.size;
+    const visible = state.tab === 'fbm' ? (nw + na > 0) : (nw > 0);
+    $('bottomBar').style.display = visible ? 'block' : 'none';
+    $('bottomInfo').innerHTML = `已选 <b>${nw}</b> 个词 · <b>${na}</b> 个 ASIN`;
+  }
+  $('clearSel').addEventListener('click', () => {
+    state.selectedWords.clear(); state.selectedAsins.clear();
+    document.querySelectorAll('.w-chk,.f-w-chk,.f-a-chk,.c-chk').forEach((c) => { c.checked = false; });
+    updateBottomBar();
+  });
+  $('genPlan').addEventListener('click', openPlan);
+  function openPlan() {
+    const words = Array.from(state.selectedWords.values());
+    const asins = Array.from(state.selectedAsins.values());
+    const lines = [];
+    lines.push('# 广告计划（只读预览 · 未推送）');
+    lines.push(`# 生成时间：${new Date().toLocaleString()}`);
+    lines.push('');
+    lines.push('## 一、Exact 精准活动（每个词 1 条活动，单活动 1 词）');
+    if (!words.length) lines.push('（未勾选任何词）');
+    words.forEach((w, i) => {
+      lines.push(`${i + 1}. [${w.parent}] 关键词：${w.keyword}${w.zh ? '（' + w.zh + '）' : ''}`);
+      lines.push(`   匹配方式：Exact 精准 | 建议 bid：${w.bid == null ? '按建议竞价' : w.bid} | 起步预算：¥${w.budget}/天`);
+      lines.push(`   活动名建议：${w.parent}-${w.keyword}-Exact-${new Date().toISOString().slice(0, 10)}`);
+    });
+    lines.push('');
+    lines.push('## 二、高价 ASIN 截留活动（每个父体 1 条，打包所选 ASIN）');
+    if (!asins.length) lines.push('（未勾选任何 ASIN）');
+    const byParent = {};
+    asins.forEach((a) => { (byParent[a.parent] = byParent[a.parent] || []).push(a); });
+    Object.keys(byParent).forEach((p, i) => {
+      const arr = byParent[p];
+      lines.push(`${i + 1}. [${p}] 目标 ASIN（${arr.length} 个）：${arr.map((a) => a.asin).join(', ')}`);
+      lines.push(`   投放方式：手动 ASIN 投放 | 起步预算：¥${Math.max(300, 100 * arr.length)}/天 | 建议 bid：${arr.map((a) => a.bid).filter((x) => x != null).join(' / ') || '按系统建议'}`);
+    });
+    lines.push('');
+    lines.push('# 说明：本计划仅为只读预览，不会自动推送到亚马逊；确认后可按工作台既有流程创建。');
+    $('planText').value = lines.join('\n');
+    $('planMask').classList.add('open');
+  }
+  $('closePlan').addEventListener('click', () => $('planMask').classList.remove('open'));
+  $('planMask').addEventListener('click', (e) => { if (e.target === $('planMask')) $('planMask').classList.remove('open'); });
+  $('copyPlan').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('planText').value); $('copyPlan').textContent = '已复制'; setTimeout(() => $('copyPlan').textContent = '复制计划', 1500); }
+    catch (e) { $('planText').select(); document.execCommand('copy'); }
+  });
+  $('downloadPlan').addEventListener('click', () => {
+    const blob = new Blob(['\ufeff' + $('planText').value], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `广告计划_${new Date().toISOString().slice(0, 10)}.txt`;
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
+  });
+
+  // ---------- 高级 / 审计抽屉 ----------
+  $('openAudit').addEventListener('click', openAudit);
+  $('closeAudit').addEventListener('click', closeAudit);
+  $('drawerMask').addEventListener('click', closeAudit);
+  function closeAudit() { $('drawer').classList.remove('open'); $('drawerMask').classList.remove('open'); }
+  async function openAudit() {
+    $('drawer').classList.add('open'); $('drawerMask').classList.add('open');
+    const sid = $('w-shop').value || state.shopId;
+    const box = $('auditBody');
+    box.innerHTML = '<div class="empty">正在读取审计数据…</div>';
+    try {
+      const [wq, quota] = await Promise.all([
+        api('/api/weekly-queue?shop_id=' + encodeURIComponent(sid) + '&limit=10&enrich=0'),
+        api('/api/xiyou/quota').catch(() => null),
+      ]);
+      const s = wq.summary || {};
+      const th = wq.thresholds || {};
+      const tacos = (wq.tacos_watch || {}).rows || [];
+      const dups = (wq.duplicate_campaigns || {}).rows || [];
+      const audit = wq.audit || {};
+      const u = (quota && quota.local_usage) || {};
+      const rem = (quota && quota.remote) || {};
+      const xcalls = (state.words || state.fbm || state.comp || {}).xiyou || {};
+      box.innerHTML = `
+        <details class="audit"><summary>① 本轮漏斗统计（防守端汇总）</summary>
+          <div class="inner">
+            <table><tbody>
+              <tr><td>失血搜索词</td><td>${s.bleeding_terms || 0}</td><td>折叠失血词</td><td>${s.folded_bleeding || 0}</td></tr>
+              <tr><td>预算受限赢家</td><td>${s.budget_winners || 0}</td><td>死活动（0 曝光）</td><td>${s.dead_campaigns || 0}（${s.dead_no_exposure || 0}）</td></tr>
+              <tr><td>冷启动 0 曝光</td><td>${s.cold_start || 0}</td><td>待收割新词</td><td>${s.harvest_terms || 0}</td></tr>
+              <tr><td>1 单潜力池</td><td>${s.one_order_pool || 0}</td><td>父体级失血</td><td>${s.parent_bleeding || 0}</td></tr>
+              <tr><td>重复复制活动</td><td>${s.duplicate_campaigns || 0}（${s.duplicate_groups || 0} 组）</td><td>店铺熔断</td><td>${s.store_alerts || 0}</td></tr>
+              <tr><td>TACOS 观察</td><td>${s.tacos_watch || 0}</td><td>毛利异常父体</td><td>${s.high_margin_parents || 0}</td></tr>
+            </tbody></table>
+          </div>
+        </details>
+        <details class="audit"><summary>② 口径说明（税抜 / TACOS / 毛利 / 封顶）</summary>
+          <div class="inner">
+            <p>· 税抜口径：日本站总销售额含 10% 消费税，统一 销售额÷1.1、利润扣掉多计的消费税，TACOS = 广告花费 ÷ 税抜销售额。</p>
+            <p>· TACOS 取近 ${th.tacos_window_days || 30} 天滚动；跨 SKU 归因父体不参与观察。</p>
+            <p>· 失血词 0 单阈值 min(${th.spend_ratio_line || 0.8}×单件毛利, ¥${th.spend_cap_yen || 1500})；死活动 min(${th.dead_spend_mult || 2}×毛利, ¥${th.dead_spend_cap_yen || 3000})；父体兜底 min(${th.parent_bleed_mult || 0.3}×毛利, ¥${th.parent_bleed_cap_yen || 2500})。</p>
+            <p>· 店铺熔断：30 天 0 单且花费 ≥ ¥${th.store_zero_order_cap_yen || 5000}，或 ACOS &gt; ${(th.store_high_acos || 1) * 100}% 且花费 ≥ ¥${th.store_high_acos_cap_yen || 15000}。</p>
+            <p>· 0 曝光：创建满 ${th.dead_no_exposure_days || 30} 天判死；7~30 天归冷启动观察。</p>
+            <p>· 毛利：赛狐利润未扣采购成本与 FBM 泡重运费，税抜毛利率 &gt; ${(th.high_margin_line || 0.65) * 100}% 标毛利异常；工具箱入口②不再因此踢品，改按你填的估算毛利率算目标 ACOS 与可承受 CPC。</p>
+            <p>· FBM 胜率参考 = 0.6×非 Prime 占比 + 0.4×低评分(&lt;4.0)占比（启发式参考，非西柚官方指标）。</p>
+            <p>· 红线：只读，不自动改 Listing / 主图，不产生「开发缺失变体」类建议。</p>
+          </div>
+        </details>
+        <details class="audit"><summary>③ TACOS 观察（近 30 天滚动，共 ${(wq.tacos_watch || {}).total || 0} 条）</summary>
+          <div class="inner">${tacos.length ? `<table><thead><tr><th>父体</th><th>ACOS</th><th>TACOS</th><th>目标</th><th>自然占比</th></tr></thead><tbody>
+            ${tacos.map((r) => `<tr><td>${esc(r.parent_sku)}</td><td>${pct(r.acos)}</td><td>${pct(r.tacos)}</td><td>${pct(r.target_acos)}</td><td>${pct(r.natural_share)}</td></tr>`).join('')}
+          </tbody></table>` : '<p>没有需要观察的父 SKU</p>'}</div>
+        </details>
+        <details class="audit"><summary>④ MCP 账单（西柚额度与用量）</summary>
+          <div class="inner">
+            <p>本次工具调用：调用 ${xcalls.calls || 0} 次 · 缓存命中 ${xcalls.cache_hits || 0} 次 · 新增消耗 ${xcalls.credits_spent || 0} credits · 缓存节省 ${xcalls.credits_cached || 0} credits</p>
+            <p>本地累计：本周 ${u.week_used == null ? '—' : u.week_used}/${u.week_limit || '—'} · 本月 ${u.month_used == null ? '—' : u.month_used}/${u.month_limit || '—'}</p>
+            <p>西柚远程额度：${rem.totalAvailable != null ? '可用 ' + rem.totalAvailable + ' credits（' + esc(rem.planName || '') + '）' : '未取到（免费接口有延迟）'}</p>
+            <p>缓存策略：翻译永久缓存，词指标 / ASIN 信息 14 天；所有调用由后端按需触发并落库，前端不直调。</p>
+          </div>
+        </details>
+        <details class="audit"><summary>⑤ 重复活动排查（主力保留逻辑已修正）</summary>
+          <div class="inner">
+            <p>同名复制组共 ${(wq.duplicate_campaigns || {}).total || 0} 条活动 / ${s.duplicate_groups || 0} 组。主力选择顺序：未判死 → 出单 → 销售额 → 曝光 → 点击 → 最新创建；全组 0 出单时不再保留 0 花费 / 0 曝光的新复制品。</p>
+            ${dups.length ? `<table><thead><tr><th>父体</th><th>活动</th><th>花费</th><th>曝光</th><th>动作</th></tr></thead><tbody>
+              ${dups.slice(0, 12).map((r) => `<tr><td>${esc(r.parent_sku)}</td><td>${esc((r.campaign_name || '').slice(0, 26))}</td><td>${money(r.spend)}</td><td>${r.impressions || 0}</td><td>${r.keep ? '保留' : '建议暂停'}</td></tr>`).join('')}
+            </tbody></table>` : '<p>当前店铺没有重复复制活动</p>'}
+          </div>
+        </details>
+        <details class="audit"><summary>⑥ 毛利异常父体（税抜毛利率 &gt; ${(audit.high_margin_line || 0.65) * 100}%，共 ${audit.high_margin_total || 0} 个）</summary>
+          <div class="inner">
+            <p>${esc(audit.note || '赛狐利润未扣采购成本 / FBM 泡重运费，需人工复核。')}</p>
+            ${(audit.high_margin_parents || []).length ? `<table><thead><tr><th>父体</th><th>毛利率</th><th>税抜销售额</th><th>税抜利润</th></tr></thead><tbody>
+              ${(audit.high_margin_parents || []).slice(0, 10).map((r) => `<tr><td>${esc(r.parent_sku)}</td><td>${pct(r.profit_rate)}</td><td>${money0(r.sales_ex)}</td><td>${money0(r.profit_ex)}</td></tr>`).join('')}
+            </tbody></table>` : '<p>没有毛利异常父体</p>'}
+          </div>
+        </details>
+        <details class="audit"><summary>⑦ 当前页面技术参数</summary>
+          <div class="inner">
+            <p>数据窗口：${esc(((wq.window || {}).note) || '—')}</p>
+            <p>工具箱：/api/toolbox/word-optimize · /api/toolbox/fbm-words · /api/toolbox/competitor</p>
+          </div>
+        </details>`;
+    } catch (e) {
+      box.innerHTML = `<div class="empty">读取审计数据失败：${esc(e.message)}（请确认本地服务已启动）</div>`;
+    }
+  }
+
+  // 启动
+  loadShops().catch(() => { document.body.classList.add('offline'); });
+})();
+</script>
+</body>
+</html>
