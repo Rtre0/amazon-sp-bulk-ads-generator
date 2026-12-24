@@ -43,6 +43,7 @@ import webbrowser
 from typing import Any, Dict, List, Optional, Set
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -66,6 +67,7 @@ from core import scheduler
 from core import shop_daily
 from core import weekly_queue
 from core import attack_queue
+from core import toolbox
 from core import finance
 from core import finance_sync
 from core import finance_v2 as finance2
@@ -76,7 +78,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.32.0"
+__version__ = "2.33.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -85,6 +87,14 @@ app = FastAPI(
 )
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+# 本地只读工具箱页面可能以 file:// 打开并访问 127.0.0.1:8000，允许跨域读取（只读接口，不暴露写操作）。
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
 
 
 @app.middleware("http")
@@ -4536,6 +4546,98 @@ def get_xiyou_quota():
         }
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)}
+
+
+# ===========================================================================
+# 广告工具箱（只读，v2.33）：一键优化词库 / 给产品找 FBM 词 & 开广告 / 反查竞品
+# ===========================================================================
+@app.get("/toolbox")
+def toolbox_page():
+    """极简广告工具箱单页（3 个入口 + 右上角高级/审计抽屉）。"""
+    p = os.path.join(STATIC_DIR, "toolbox.html")
+    if not os.path.exists(p):
+        raise HTTPException(status_code=404, detail="工具箱页面尚未生成")
+    return FileResponse(p, media_type="text/html; charset=utf-8")
+
+
+@app.get("/api/toolbox/options")
+def toolbox_options(shop_id: str = ""):
+    """工具箱下拉数据：店铺主题 + 父 SKU 勾选列表（不调西柚）。"""
+    try:
+        return toolbox.list_options(shop_id=(shop_id or "").strip())
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "readonly": True, "error": str(exc)}
+
+
+@app.get("/api/toolbox/word-optimize")
+def toolbox_word_optimize(shop_id: str = "", theme: str = "", enrich: int = 1,
+                          limit: int = 80, budget: float = 600.0, refresh: int = 0):
+    """入口 1：按店铺/主题一键优化词库（保留好词 / 删除废词 / 新增推荐 / 品牌词标红）。"""
+    try:
+        return toolbox.optimize_words(
+            shop_id=(shop_id or "").strip(),
+            theme=(theme or "").strip(),
+            refresh_reports=bool(refresh),
+            enable_xiyou=bool(enrich),
+            limit=max(1, min(300, int(limit or 80))),
+            run_budget=(budget if budget and budget > 0 else 600.0),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "readonly": True, "error": str(exc)}
+
+
+class ToolboxFbmBody(BaseModel):
+    shop_id: str = ""
+    parent_skus: List[str] = []
+    margin: float = 0.35
+    max_words: int = 5
+    max_asins: int = 5
+    enrich: int = 1
+    refresh: int = 0
+    budget: float = 1500.0
+
+
+@app.post("/api/toolbox/fbm-words")
+def toolbox_fbm_words(body: ToolboxFbmBody):
+    """入口 2：勾选父 SKU + 默认估算毛利率 → 推荐 Exact 词与高价有流量非 Prime 竞品 ASIN。"""
+    try:
+        return toolbox.fbm_words(
+            shop_id=(body.shop_id or "").strip(),
+            parent_skus=body.parent_skus or [],
+            margin=float(body.margin or 0.35),
+            max_words=body.max_words,
+            max_asins=body.max_asins,
+            refresh_reports=bool(body.refresh),
+            enable_xiyou=bool(body.enrich),
+            run_budget=(body.budget if body.budget and body.budget > 0 else 1500.0),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "readonly": True, "error": str(exc)}
+
+
+class ToolboxCompetitorBody(BaseModel):
+    query: str = ""
+    shop_id: str = ""
+    parent_sku: str = ""
+    margin: float = 0.35
+    enrich: int = 1
+    budget: float = 500.0
+
+
+@app.post("/api/toolbox/competitor")
+def toolbox_competitor(body: ToolboxCompetitorBody):
+    """入口 3：输入竞品 ASIN 或核心词 → 反查自然词/广告词/价格配送，只标未覆盖且 FBM 投得起的词。"""
+    try:
+        return toolbox.competitor_lookup(
+            query=(body.query or "").strip(),
+            shop_id=(body.shop_id or "").strip(),
+            parent_sku=(body.parent_sku or "").strip(),
+            margin=float(body.margin or 0.35),
+            enable_xiyou=bool(body.enrich),
+            run_budget=(body.budget if body.budget and body.budget > 0 else 500.0),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "readonly": True, "error": str(exc)}
 
 
 # ===========================================================================
