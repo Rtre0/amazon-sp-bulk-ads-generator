@@ -219,6 +219,11 @@ REPORT_ROWS = [
          cost=100, orders=0, sales=0, created="2026-10-20"),
     camp("100001", "C_P8_AUTO", "P8", "自动-P8-20261001", budget=120.0, imp=800,
          clicks=80, cost=2999, orders=0, sales=0, created="2026-10-01"),
+    # 全组 0 单 0 销售：新复制品 0 花费 0 曝光，老活动有曝光 → 应保留有曝光的老活动
+    camp("100001", "DUP_Z_OLD", "P8", "自动-P8-投流-复制1", budget=40.0, imp=120, clicks=3,
+         cost=6, orders=0, sales=0, created="2026-11-20"),
+    camp("100001", "DUP_Z_NEW", "P8", "自动-P8-投流 复制 2", budget=40.0, imp=0, clicks=0,
+         cost=0, orders=0, sales=0, created="2026-12-20"),
     # ---- 店二 ----
     camp("100002", "C_S2_BIG", "P3", "自动-P3-20261001", budget=50.0, imp=500, clicks=50,
          cost=6000, orders=0, sales=0, created="2026-10-01"),
@@ -423,8 +428,8 @@ check("预算没打满的 C_AUTO 不列入", "C_AUTO" not in wmap)
 check("亏损活动 C_DEADLOSS 不列入", "C_DEADLOSS" not in wmap)
 pb = RESULT["parent_bleeding"]
 pmap = {r["parent_sku"]: r for r in pb["rows"]}
-check("父体级失血兜底：P8（2999 ≥ min(0.3×5000=1500, 2500)）列入",
-      "P8" in pmap and pmap["P8"]["threshold"] == 1500.0 and pmap["P8"]["spend"] == 2999.0,
+check("父体级失血兜底：P8（3005 ≥ min(0.3×5000=1500, 2500)）列入",
+      "P8" in pmap and pmap["P8"]["threshold"] == 1500.0 and pmap["P8"]["spend"] == 3005.0,
       json.dumps(pmap.get("P8"), ensure_ascii=False)[:200])
 check("父体级失血兜底：P3（6000 ≥ min(0.3×200=60, 2500)）列入", "P3" in pmap)
 check("父体有出单的 P1 不进父体兜底", "P1" not in pmap)
@@ -437,12 +442,16 @@ check("熔断告警列出花费 Top 父体（含 P3）",
       and smap["100002"]["top_parents"][0]["spend"] == 6005.0)
 check("店铺 100001 未触发熔断", "100001" not in smap)
 dup = RESULT["duplicate_campaigns"]
-check("重复复制活动识别 1 组 3 条", dup["groups"] == 1 and dup["total"] == 3,
+check("重复复制活动识别 2 组 5 条", dup["groups"] == 2 and dup["total"] == 5,
       f"{dup['groups']} / {dup['total']}")
 drows = {r["campaign_id"]: r for r in dup["rows"]}
 check("保留出单最优的 DUP_A，其余标建议暂停",
       drows.get("DUP_A", {}).get("keep") is True and drows.get("DUP_B", {}).get("keep") is False
       and drows.get("DUP_C", {}).get("keep") is False)
+check("全组 0 单时不保留 0 花费 0 曝光的新复制品，改保留有曝光的 DUP_Z_OLD",
+      drows.get("DUP_Z_OLD", {}).get("keep") is True and drows.get("DUP_Z_NEW", {}).get("keep") is False
+      and "曝光最高" in (drows.get("DUP_Z_OLD", {}).get("action") or ""),
+      str(drows.get("DUP_Z_OLD", {}).get("action")))
 check("归一化剥离 复制4 / 复制 5 / 无后缀",
       wq._norm_dup_name("P1_自动_投流-复制4") == wq._norm_dup_name("P1_自动_投流 复制 5")
       == wq._norm_dup_name("P1_自动_投流") == "p1_自动_投流")

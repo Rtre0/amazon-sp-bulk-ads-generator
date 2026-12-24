@@ -70,7 +70,7 @@ run_js () {
 }
 
 echo "==================================================================="
-echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.31.0)"
+echo " Amazon Bulk Ads Generator · 全量验收测试 (v2.33.0)"
 echo "==================================================================="
 
 for f in tests/test_1_noun_matching.py tests/test_2_end_to_end.py \
@@ -84,7 +84,7 @@ for f in tests/test_1_noun_matching.py tests/test_2_end_to_end.py \
          tests/test_19_portfolio_rename.py tests/test_21_cookie_keepalive.py \
          tests/test_22_multi_account_login.py tests/test_23_category_ads.py \
          tests/test_25_app_log.py tests/test_27_bid_history.py \
-         tests/test_28_weekly_queue.py; do
+         tests/test_28_weekly_queue.py tests/test_29_toolbox.py; do
   run_py "$f"
 done
 
