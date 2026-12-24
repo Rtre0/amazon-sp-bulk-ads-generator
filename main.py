@@ -64,6 +64,7 @@ from core import sellfox_client as sf
 from core import sync_service
 from core import scheduler
 from core import shop_daily
+from core import weekly_queue
 from core import finance
 from core import finance_sync
 from core import finance_v2 as finance2
@@ -74,7 +75,7 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # 版本号唯一来源：FastAPI 元数据与 /api/health 都读它，避免两处硬编码漂移。
 # 发布新版本时请同步更新 CHANGELOG.md 与 docs/RELEASE_NOTES_*.md。
-__version__ = "2.30.1"
+__version__ = "2.31.0"
 
 app = FastAPI(
     title="Amazon SP Bulk Ads Generator",
@@ -4467,6 +4468,32 @@ def category_ads_refresh_ads(req: CategoryAdsRefreshAdsRequest):
         "manual_by_parent": idx.get("manual_by_parent") or {},
         "manual_enabled_counts": idx.get("manual_enabled_counts") or {},
     }
+
+
+# ===========================================================================
+# 每周预筛队列（只读，不改广告，v2.31）
+# ===========================================================================
+@app.get("/api/weekly-queue")
+def get_weekly_queue(shop_id: str = "", days: int = 14, attribution_days: int = 3,
+                     limit: int = 20, target_acos: float = 0, margin: float = 0.25):
+    """按 SOP v2 阈值生成每周待人工审批清单（只读，不写库、不改任何广告）。
+
+    - ``shop_id`` 留空 = 全部店铺
+    - ``days`` 数据窗口天数（默认 14），``attribution_days`` 剔除最近 N 天归因期（默认 3）
+    - ``limit`` 每类最多返回条数（默认 20，最大 200），``total`` 始终是完整条数
+    - ``target_acos`` 可选覆盖目标 ACOS（0 = 按毛利率自动算），``margin`` 估算毛利用的毛利率
+    """
+    try:
+        return weekly_queue.build_queue(
+            shop_id=(shop_id or "").strip(),
+            days=days,
+            attribution_days=attribution_days,
+            limit=limit,
+            target_acos=(target_acos if target_acos and target_acos > 0 else None),
+            margin=(margin if margin and margin > 0 else 0.25),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "readonly": True, "error": str(exc)}
 
 
 # ===========================================================================
