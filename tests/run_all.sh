@@ -2,7 +2,7 @@
 # 一键跑全部验收测试（v2.26）。
 #   - test_1..3、test_5、test_8..19：纯 Python，直接运行
 #   - test_4：需要后端已在 http://127.0.0.1:8000 运行
-#   - test_6、test_20：需要 jsdom（受管 node 工作区）+ tests/_vendor/vue.global.prod.js
+#   - test_6、test_20、test_30：需要 jsdom（受管 node 工作区）+ tests/_vendor/vue.global.prod.js
 # v9 重点：test_2 的 [0] 段会把 BULK_COLUMNS 与 samples/AdvertisingBulksheetTemplate-seller.xlsx
 #          的官方 31 列表头逐字比对，任何列名漂移都会被拦下。
 set -u
@@ -94,14 +94,14 @@ if [ -d "$NODE_MODULES/jsdom" ] && [ -f tests/_vendor/vue.global.prod.js ]; then
   run_js tests/test_24_category_ads_ui.js
   run_js tests/test_26_logs_ui.js
   run_js tests/test_27_board_auto_ui.js
-  run_js tests/test_28_weekly_queue_ui.js
+  run_js tests/test_30_toolbox_ui.js
 else
   printf '%-46s %s\n' "test_6_frontend_refresh.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
   printf '%-46s %s\n' "test_20_rename_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
   printf '%-46s %s\n' "test_24_category_ads_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
   printf '%-46s %s\n' "test_26_logs_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
   printf '%-46s %s\n' "test_27_board_auto_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
-  printf '%-46s %s\n' "test_28_weekly_queue_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
+  printf '%-46s %s\n' "test_30_toolbox_ui.js" "[SKIP] 缺少 jsdom 或 vue.global.prod.js"
 fi
 
 echo "-------------------------------------------------------------------"

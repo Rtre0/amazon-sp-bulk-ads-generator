@@ -550,8 +550,8 @@ check("补全关键词数量 = 失血/折叠/潜力池/0 曝光手动词",
       f"{xy.get('keywords_bleeding')}/{xy.get('keywords_pool')}/{xy.get('keywords_dead')}")
 b2 = {r["search_term"]: r for r in R2["bleeding_terms"]["rows"]}
 zb = b2.get("T_BLEED_ZERO", {})
-check("失血词补全中文翻译与周搜索量",
-      zb.get("search_term_zh") == "译:T_BLEED_ZERO" and zb.get("weekly_search_volume") == 120
+check("失血词补全中文与周搜索量（中文取词指标自带字段，不再单独调西柚翻译）",
+      zb.get("search_term_zh") == "流血流词" and zb.get("weekly_search_volume") == 120
       and zb.get("xiyou_matched") is True, json.dumps(zb, ensure_ascii=False)[:200])
 check("有搜索量的失血词仍是先降 bid 20%", zb.get("action_level") == "reduce_bid" and "先降 bid 20%" in zb.get("action", ""))
 bb = b2.get("ベッセル バケツ", {})

@@ -61,6 +61,7 @@ def make_conn():
         ("2026-12-10", "100001", "小长尾", "broad", 20, 2, 50.0, 0, 0.0, "MS1", "B0SELF0001"),
         ("2026-12-10", "100001", "桌 木", "broad", 900, 15, 300.0, 1, 800.0, "MS1", "B0SELF0001"),
         ("2026-12-10", "100001", "已覆盖词", "exact", 300, 5, 100.0, 0, 0.0, "MS1", "B0SELF0001"),
+        ("2026-12-10", "100001", "单单词", "broad", 200, 8, 500.0, 1, 400.0, "MS1", "B0SELF0001"),
         # 另一店同主题已验证出单词 → 应成为「新增推荐词」
         ("2026-12-10", "100002", "新品語", "exact", 500, 10, 200.0, 2, 1200.0, "MS9", "B0OTHER001"),
     ]
@@ -103,16 +104,26 @@ toolbox._load_scope = fake_scope
 
 
 KWINFO = {
-    "好词": {"abaReport": {"weeklySearchVolume": 500, "searchFrequencyRank": 1000}, "costPerClick": {"value": 40.0}},
-    "废词": {"abaReport": {"weeklySearchVolume": 800, "searchFrequencyRank": 800}, "costPerClick": {"value": 60.0}},
-    "ベッセル バケツ": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 3000}, "costPerClick": {"value": 50.0}},
-    "新品語": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 2000}, "costPerClick": {"value": 40.0}},
-    "ドッグラン フェンス 屋外": {"abaReport": {"weeklySearchVolume": 343, "searchFrequencyRank": 1230}, "costPerClick": {"value": 55.35}},
+    "好词": {"abaReport": {"weeklySearchVolume": 500, "searchFrequencyRank": 1000}, "costPerClick": {"value": 40.0},
+             "searchTermZh": "好词中文"},
+    "废词": {"abaReport": {"weeklySearchVolume": 800, "searchFrequencyRank": 800}, "costPerClick": {"value": 60.0},
+             "searchTermZh": "废词中文"},
+    "单单词": {"abaReport": {"weeklySearchVolume": 200, "searchFrequencyRank": 4000}, "costPerClick": {"value": 35.0},
+               "searchTermZh": "单单词中文"},
+    "ベッセル バケツ": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 3000}, "costPerClick": {"value": 50.0},
+                        "searchTermZh": "VESSEL 水桶"},
+    "新品語": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 2000}, "costPerClick": {"value": 40.0},
+               "searchTermZh": "新品"},
+    "ドッグラン フェンス 屋外": {"abaReport": {"weeklySearchVolume": 343, "searchFrequencyRank": 1230},
+                                  "costPerClick": {"value": 55.35}, "searchTermZh": "狗狗跑步场 户外围栏"},
     "低量词": {"abaReport": {"weeklySearchVolume": 50, "searchFrequencyRank": 9000}, "costPerClick": {"value": 30.0}},
     "贵词": {"abaReport": {"weeklySearchVolume": 2000, "searchFrequencyRank": 300}, "costPerClick": {"value": 900.0}},
-    "已覆盖词": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 1500}, "costPerClick": {"value": 30.0}},
-    "机会词": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 2000}, "costPerClick": {"value": 40.0}},
-    "トラスコ 椅子": {"abaReport": {"weeklySearchVolume": 500, "searchFrequencyRank": 900}, "costPerClick": {"value": 60.0}},
+    "已覆盖词": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 1500}, "costPerClick": {"value": 30.0},
+                 "searchTermZh": "已覆盖词中文"},
+    "机会词": {"abaReport": {"weeklySearchVolume": 300, "searchFrequencyRank": 2000}, "costPerClick": {"value": 40.0},
+               "searchTermZh": "机会中文"},
+    "トラスコ 椅子": {"abaReport": {"weeklySearchVolume": 500, "searchFrequencyRank": 900}, "costPerClick": {"value": 60.0},
+                      "searchTermZh": "TRUSCO 椅子"},
 }
 
 
@@ -219,16 +230,26 @@ del_w = [r["word"] for r in g["delete"]]
 brand_w = [r["word"] for r in g["brand"]]
 add_w = [r["word"] for r in g["add"]]
 check("保留好词 = 好词 / 桌 木", "好词" in keep_w and "桌 木" in keep_w, str(keep_w))
-check("建议删除废词 = 废词（0 单花 ¥400）", "废词" in del_w and "小长尾" not in del_w, str(del_w))
+check("建议删除废词 = 废词（0 单花 ¥400）+ 单单词（1 单 ACOS 125%）",
+      "废词" in del_w and "单单词" in del_w and "小长尾" not in del_w, str(del_w))
 check("竞品品牌词标红 = ベッセル バケツ（VESSEL）",
       "ベッセル バケツ" in brand_w and g["brand"][0]["brand_term"] == "VESSEL")
 check("新增推荐词来自其他店同主题已验证出单词", "新品語" in add_w, str(add_w))
-check("西柚补全中文翻译", any(r["zh"].startswith("译:") for r in g["keep"] + g["delete"]))
-check("西柚补全周搜索量与 FBM 折算 CPC",
-      any(r["weekly_search_volume"] == 500 and r["suggested_bid"] == 40.0 and r["fbm_cpc_text"] == "¥20.0~¥24.0" for r in g["keep"]),
-      str(g["keep"][0]))
-check("只对展示词调西柚翻译与指标（不调 ASIN 分析）",
-      all(t[0] in ("translate", "get_keyword_info") for t in cli.calls), str([c[0] for c in cli.calls]))
+check("新增推荐词带中文 / 周搜索量 / FBM 折算 CPC（西柚投前体检）",
+      any(r["word"] == "新品語" and r["zh"] == "新品" and r["weekly_search_volume"] == 300
+          and r["suggested_bid"] == 40.0 and r["fbm_cpc_text"] == "¥20.0~¥24.0" for r in g["add"]),
+      str(g["add"][:1]))
+check("1 单词补周搜索量与建议出价（定生死）",
+      any(r["word"] == "单单词" and r["zh"] == "单单词中文" and r["weekly_search_volume"] == 200
+          and r["suggested_bid"] == 35.0 for r in g["delete"]),
+      str([r for r in g["delete"] if r["word"] == "单单词"][:1]))
+check("已出单好词 / 0 单废词 / 品牌词不调西柚（省额度）",
+      all(r["weekly_search_volume"] is None for r in g["keep"])
+      and all(r["weekly_search_volume"] is None for r in g["delete"] if r["word"] == "废词")
+      and all(r["weekly_search_volume"] is None for r in g["brand"]))
+check("不调西柚翻译、只对新增词 + 1 单词调 keyword_info（不调 ASIN 分析）",
+      all(c[0] == "get_keyword_info" for c in cli.calls) and len(cli.calls) == 1
+      and set(cli.calls[0][1]) == {"新品語", "单单词"}, str(cli.calls))
 check("返回西柚用量块", w["xiyou"]["enabled"] is True and w["xiyou"]["calls"] > 0)
 w_bad = toolbox.optimize_words(client=cli, conn=CONN)
 check("未选店铺/主题时报错", w_bad["ok"] is False and "店铺或主题" in w_bad["error"])
@@ -276,7 +297,7 @@ check("出价太高（FBM CPC > 可承受）→ too_expensive", status.get("贵�
 check("竞品品牌词单独标出", status.get("トラスコ 椅子") == "brand")
 opp = c["opportunities"]
 check("机会词带中文 / 周搜索量 / 建议出价 / FBM CPC / 理由",
-      len(opp) == 1 and opp[0]["word"] == "机会词" and opp[0]["zh"].startswith("译:")
+      len(opp) == 1 and opp[0]["word"] == "机会词" and opp[0]["zh"] == "机会中文"
       and opp[0]["weekly_search_volume"] == 300 and opp[0]["fbm_cpc_text"] == "¥20.0~¥24.0"
       and "周搜索量 300" in opp[0]["reason"], str(opp[:1]))
 check("返回可承受 CPC 口径说明", c["affordable_cpc"] > 0 and "目标 ACOS" in c["affordable_note"])
@@ -294,21 +315,30 @@ for bad in ("create_manual", "pause_campaign", "update_listing", "create_auto", 
 check("工具箱模块声明只读红线", "只读，不创建/暂停任何广告" in src)
 check("工具箱只读标记统一为 True", w["readonly"] and f["readonly"] and c["readonly"])
 
-print("\n[6] 极简页面结构（static/toolbox.html）")
-html_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "toolbox.html")
-html = open(html_path, encoding="utf-8").read()
+print("\n[6] 极简页面结构（已做进工作台 static/index.html，不再单独做 html）")
+base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+html = open(os.path.join(base, "static", "index.html"), encoding="utf-8").read()
+check("不再有独立工具箱 html 文件", not os.path.exists(os.path.join(base, "static", "toolbox.html")))
+check("导航用「广告工具箱」替代原「每周预筛」",
+      "广告工具箱" in html and "每周预筛\n        </button>" not in html)
 check("只有 3 个干净入口 tab",
-      all(t in html for t in ('data-tab="words"', 'data-tab="fbm"', 'data-tab="comp"'))
-      and html.count('data-tab="') == 3, str(html.count('data-tab="')))
-check("右上角有「高级 / 审计」抽屉入口", 'id="openAudit"' in html and "高级 / 审计" in html)
-check("漏斗/口径/账单等收进抽屉折叠区（details.audit）", 'class="audit"' in html and html.count("<details") >= 5)
+      ':data-tb-tab="t.key"' in html
+      and all(t in html for t in ("① 一键优化词库", "② 给产品找 FBM 词 & 开广告", "③ 反查竞品"))
+      and "tbTabs = [" in html and html.count("key: 'words'") == 1
+      and html.count("key: 'fbm'") == 1 and html.count("key: 'comp'") == 1)
+check("右上角有「高级 / 审计」抽屉入口", 'id="tb-open-audit"' in html and "高级 / 审计" in html)
+check("漏斗/口径/账单/重复活动/毛利异常收进抽屉折叠区",
+      all(t in html for t in ("① 本轮漏斗统计", "② 口径说明", "③ TACOS 观察", "④ MCP 账单",
+                              "⑤ 重复活动排查", "⑥ 毛利异常父体", "⑦ 当前页面技术参数")))
 check("前端只调 3 个工具箱接口 + options",
       all(x in html for x in ("/api/toolbox/options", "/api/toolbox/word-optimize",
                               "/api/toolbox/fbm-words", "/api/toolbox/competitor")))
-check("底部固定勾选条与「勾选生成广告计划」出口", 'id="genPlan"' in html and "勾选生成广告计划" in html)
-check("不直连西柚接口、不含线上广告写操作", "api.xiyou" not in html.lower()
-      and "xiyou.com" not in html.lower() and "/api/ad-copy" not in html and "/api/ads/" not in html)
-check("离线打开（file://）时回落到本地 8000", "location.protocol" in html and "127.0.0.1:8000" in html)
+check("底部固定勾选条与「勾选生成广告计划」出口", 'id="tb-gen-plan"' in html and "勾选生成广告计划" in html)
+tb_js = html[html.index("// ---- 广告工具箱（只读，v2.33"):html.index("const switchTab = async (tab) => {")]
+check("不直连西柚接口、不含线上广告写操作",
+      "api.xiyou" not in html.lower() and "xiyou.com" not in html.lower()
+      and all(x not in tb_js for x in ("/api/ad-copy", "/api/ads/", "/api/auto/", "/api/manual/", "/api/category", "/api/rename")))
+check("抽屉写明西柚只干 4 件事的边界", "西柚只干 4 件事" in html and "日本站不调用" in html)
 
 print("\n" + "=" * 70)
 print(f"结果：PASS {OK}  FAIL {FAIL}")
