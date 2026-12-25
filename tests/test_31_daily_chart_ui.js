@@ -256,6 +256,26 @@ const qa = (sel) => [...window.document.querySelectorAll(sel)];
   check('叠加对比：每个指标一张图，3 家店画在同一张里',
         Lov.panels.length === 2 && Lov.panels.every(p => p.shopIds.length === 3),
         String(Lov.panels.length));
+  const maxClicks = Math.max(...vm.dcShops.filter(s => vm.dcShopIds.includes(s.shop_id))
+    .flatMap(s => vm.dcDays.map(d => vm.dcCellValue(s, d, 'clicks'))).filter(v => v !== null));
+  check('叠加对比：从 0 起，最大刻度 = 实际最大读数（不往上凑整）',
+        Lov.panels[0].axis.lo === 0 && Lov.panels[0].axis.hi === maxClicks,
+        JSON.stringify(Lov.panels[0].axis) + ' max=' + maxClicks);
+  const s3 = vm.dcShops.find(s => s.shop_id === 's3');
+  const s3clicks = vm.dcDays.map(d => vm.dcCellValue(s3, d, 'clicks')).filter(v => v !== null);
+  check('分店分开：纵轴贴着实际波动范围（最小 = 实际最小读数、最大 = 实际最大读数，波折更大）',
+        Lsplit.panels[0].axis && Lsplit.panels[0].axis.lo === Math.min(...s3clicks)
+        && Lsplit.panels[0].axis.hi === Math.max(...s3clicks) && Lsplit.panels[0].axis.lo > 0,
+        JSON.stringify(Lsplit.panels[0].axis) + ' vs ' + JSON.stringify([Math.min(...s3clicks), Math.max(...s3clicks)]));
+  const Lratio = vm.dcRender(fakeCtx(), 900, { ...baseOpt, metrics: ['ratio'], mode: 'split' });
+  check('自然流比例不再用 0~1 整段刻度（到不了 1.0，标尺收紧到数据附近）',
+        Lratio.panels[0].axis.lo >= 0.5 && Lratio.panels[0].axis.hi <= 1.0
+        && Lratio.panels[0].axis.hi - Lratio.panels[0].axis.lo < 0.6,
+        JSON.stringify(Lratio.panels[0].axis));
+  const LratioOv = vm.dcRender(fakeCtx(), 900, { ...baseOpt, metrics: ['ratio'], mode: 'overlay' });
+  check('叠加模式的自然流比例：从 0 起，最大刻度 = 实际最大读数（不再是 1.0）',
+        LratioOv.panels[0].axis.lo === 0 && LratioOv.panels[0].axis.hi === 0.9,
+        JSON.stringify(LratioOv.panels[0].axis));
   const Lnorm = vm.dcRender(fakeCtx(), 900, { ...baseOpt, metrics: ['clicks'], mode: 'norm' });
   check('归一化：每店按区间均值 = 100 折算（均值已算出）',
         Lnorm.panels.length === 1 && Lnorm.panels[0].norm === true
