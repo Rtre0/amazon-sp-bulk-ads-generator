@@ -6,7 +6,7 @@
   <img alt="version" src="https://img.shields.io/badge/version-v2.34.0-2f81f7">
   <img alt="python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python\&logoColor=white">
   <img alt="vue" src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs\&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-1972%20assertions-success">
+  <img alt="tests" src="https://img.shields.io/badge/%E9%AA%8C%E6%94%B6%E6%B5%8B%E8%AF%95-1979%20assertions-success">
 </p>
 
 > **当前版本 v2.34.0 · 2026-12-25**
@@ -292,7 +292,7 @@ python main.py
 
 **表格下方的「趋势图」**（同一个页面，不用切走）：
 
-0. **看图方式**：**分店分开**（默认，每家店单独一张小图、各自纵轴，店与店数值接近也不会叠在一起） / **叠加对比**（同一张图看绝对值） / **归一化**（各店按区间均值 = 100 折算，只看谁涨谁跌）
+0. **看图方式**：**分店分开**（默认，每家店单独一张小图、各自纵轴，店与店数值接近也不会叠在一起） / **叠加对比**（同一张图看绝对值） / **归一化**（各店按区间均值 = 100 折算，只看谁涨谁跌）。纵轴最大刻度 = 实际最大读数（不往上凑整），分店分开 / 归一化从实际最小读数起，波折更明显
 1. **勾指标**：广告点击 / 会话 / 广告花费 / 浏览量 / 自然流比例 / 每次会话成本，勾几个出几个面板，每个指标单独一条纵轴
 2. **勾店铺**：默认先勾所选时间里点击最高的 6 家（颜色固定跟店铺走），可全选 / 清空 / 单独增减
 3. **选时间**：开始 ~ 结束日期，或点「近 7 天 / 近 14 天 / 近 30 天 / 当前月份」；可以跨月，默认看当月 1 号到昨天
@@ -542,7 +542,7 @@ Cookie 约 5 天过期，而且服务端**不回传续期凭据**（响应头里
 | --- | --- |
 | 当前版本 | `v2.34.0`（健康检查里可看到版本号） |
 | GitHub 上一版 | `v10.0.0`，2026-10-30，无 tag / 无 Release |
-| 验收测试 | `bash tests/run_all.sh` → **1972 项全过** |
+| 验收测试 | `bash tests/run_all.sh` → **1979 项全过** |
 | 变更记录 | [CHANGELOG.md](CHANGELOG.md) |
 
 > 版本编号说明：`v1 ~ v10` 是早期「Excel 出表」版本线；v2.x 是重构后按功能重新编号的
