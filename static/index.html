@@ -3373,7 +3373,7 @@
       <section class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-3">
         <div class="flex items-center gap-2">
           <label class="text-xs font-semibold text-slate-600 whitespace-nowrap">月份</label>
-          <input type="month" v-model="dailyMonth" @change="loadDailyTable"
+          <input type="month" v-model="dailyMonth" @change="dailyMonthChange"
                  class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
 
@@ -3460,6 +3460,81 @@
             </tbody>
           </table>
         </div>
+      </section>
+
+      <!-- 趋势图（v2.34）：勾指标 / 勾店铺 / 选时间 → 导出 PNG 图片 -->
+      <section id="daily-chart" class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="text-sm font-semibold text-slate-800 mr-1">趋势图</h3>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] text-slate-500 mr-0.5">指标</span>
+            <label v-for="m in dcMetricDefs" :key="m.key"
+                   :class="['inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] cursor-pointer select-none transition-colors',
+                            dcMetrics.includes(m.key)
+                              ? 'bg-blue-50 border-blue-300 text-blue-700 font-semibold'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50']">
+              <input type="checkbox" class="accent-blue-600 w-3.5 h-3.5" :value="m.key"
+                     :checked="dcMetrics.includes(m.key)" @change="dcToggleMetric(m.key)" />
+              {{ m.label }}
+            </label>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-slate-500">时间</span>
+          <input type="date" id="dc-start" v-model="dcStart" :max="dcEnd || undefined" @change="dcLoad()"
+                 class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <span class="text-slate-400 text-xs">~</span>
+          <input type="date" id="dc-end" v-model="dcEnd" :min="dcStart || undefined" @change="dcLoad()"
+                 class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <button type="button" @click="dcQuick(7)" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] text-slate-600">近 7 天</button>
+          <button type="button" @click="dcQuick(14)" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] text-slate-600">近 14 天</button>
+          <button type="button" @click="dcQuick(30)" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] text-slate-600">近 30 天</button>
+          <button type="button" @click="dcQuick(0)" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] text-slate-600">当前月份</button>
+          <span v-if="dcLoading" class="text-[11px] text-slate-400">加载中…</span>
+          <span v-else-if="dcMsg" class="text-[11px] text-amber-600">{{ dcMsg }}</span>
+          <button type="button" id="daily-chart-export" @click="dcExport" :disabled="dcLoading || !dcDays.length"
+                  class="ml-auto px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors">
+            导出 PNG 图片
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-start gap-2">
+          <div class="flex items-center gap-1.5 pt-1">
+            <span class="text-[11px] text-slate-500">店铺</span>
+            <button type="button" @click="dcSelectAllShops" class="text-[11px] text-blue-600 hover:underline">全选</button>
+            <button type="button" @click="dcClearShops" class="text-[11px] text-slate-500 hover:underline">清空</button>
+          </div>
+          <div v-if="dcShops.length" class="flex flex-wrap gap-1.5 flex-1 max-h-[92px] overflow-auto">
+            <label v-for="s in dcShops" :key="s.shop_id"
+                   :class="['inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] cursor-pointer select-none transition-colors',
+                            dcShopIds.includes(s.shop_id)
+                              ? 'bg-slate-100 border-slate-300 text-slate-800 font-semibold'
+                              : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50']">
+              <input type="checkbox" class="accent-blue-600 w-3.5 h-3.5"
+                     :checked="dcShopIds.includes(s.shop_id)" @change="dcToggleShop(s.shop_id)" />
+              <span class="inline-block w-2 h-2 rounded-full shrink-0" :style="{ background: dcShopColor(s.shop_id) }"></span>
+              <span class="truncate max-w-[110px]" :title="s.display_name">{{ s.display_name }}</span>
+            </label>
+          </div>
+          <span v-else class="text-[11px] text-slate-400 pt-1">暂无店铺数据</span>
+        </div>
+
+        <div class="relative rounded-lg border border-slate-100 overflow-hidden">
+          <canvas ref="dcCanvasRef" id="daily-chart-canvas" class="block w-full"
+                  @mousemove="dcOnMove" @mouseleave="dcTipHide"></canvas>
+          <div v-if="dcTip"
+               class="pointer-events-none absolute z-30 bg-white border border-slate-200 rounded-lg shadow-lg px-2.5 py-1.5 text-[11px] leading-5 whitespace-nowrap"
+               :style="{ left: dcTip.x + 'px', top: dcTip.y + 'px', transform: 'translate(-50%, 0)' }">
+            <div class="font-semibold text-slate-700">{{ dcTip.day }} · {{ dcTip.label }}</div>
+            <div v-for="r in dcTip.rows" :key="r.name" class="flex items-center gap-1.5">
+              <span class="inline-block w-2 h-2 rounded-full shrink-0" :style="{ background: r.color }"></span>
+              <span class="text-slate-600">{{ r.name }}</span>
+              <span class="ml-auto pl-3 font-semibold text-slate-800 tabular-nums">{{ r.val }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="text-[11px] text-slate-400">鼠标移到图上可看当天各店数值；点「导出 PNG 图片」保存成图片（白底高清，可直接发群里）。</div>
       </section>
 
       <div class="text-[11px] text-slate-400 leading-relaxed">
@@ -9406,12 +9481,525 @@
               + (r.errors && r.errors.length ? `，${r.errors.length} 天失败` : '');
             if (r.start_date) dailyMonth.value = r.start_date.slice(0, 7);
             await loadDailyTable();
+            Object.keys(dcMonthCache).forEach((k) => delete dcMonthCache[k]);
+            if (dcStart.value) await dcLoad();
           } catch (e) {
             dailyMsg.value = '同步失败：' + (e.message || '网络异常');
           } finally {
             dailySyncing.value = false;
           }
         };
+
+        /* ============ v2.34 店铺日报趋势图（勾指标 / 勾店铺 / 选时间，可导出 PNG） ============ */
+        const dcMetricDefs = [
+          { key: 'clicks', label: '广告点击', unit: '次' },
+          { key: 'sessions', label: '会话', unit: '次' },
+          { key: 'cost', label: '广告花费', unit: '¥' },
+          { key: 'pv', label: '浏览量', unit: '次' },
+          { key: 'ratio', label: '点击÷会话', unit: '' },
+          { key: 'cost_per_session', label: '花费÷会话', unit: '¥' },
+        ];
+        const dcPalette = ['#2563eb', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4',
+          '#ec4899', '#84cc16', '#f97316', '#6366f1', '#14b8a6', '#a855f7',
+          '#e11d48', '#0ea5e9', '#b45309', '#64748b'];
+
+        const dcMetrics = ref(['clicks', 'sessions']);
+        const dcShopIds = ref([]);
+        const dcStart = ref('');
+        const dcEnd = ref('');
+        const dcLoading = ref(false);
+        const dcMsg = ref('');
+        const dcDays = ref([]);
+        const dcShops = ref([]);
+        const dcCanvasRef = ref(null);
+        const dcTip = ref(null);
+        const dcMonthCache = {};
+        let dcLayout = null;
+        let dcBound = false;
+        let dcInited = false;
+
+        const dcMetricLabel = (key) => {
+          const m = dcMetricDefs.find((x) => x.key === key);
+          return m ? m.label : key;
+        };
+        const dcMetricUnit = (key) => {
+          const m = dcMetricDefs.find((x) => x.key === key);
+          return m ? m.unit : '';
+        };
+        const dcFmtVal = (key, v) => {
+          if (v === null || v === undefined) return '—';
+          const n = Number(v);
+          if (!Number.isFinite(n)) return '—';
+          if (key === 'ratio' || key === 'cost_per_session') return n.toFixed(2);
+          return n.toLocaleString('en-US');
+        };
+        // 某店某天某指标的值；业务报告未到的天按「缺数」处理，不画成 0
+        const dcCellValue = (shop, day, key) => {
+          const c = shop && shop.cells ? shop.cells[day] : null;
+          if (!c) return null;
+          if (c.pending && (key === 'sessions' || key === 'pv')) return null;
+          const v = c[key];
+          return (v === null || v === undefined) ? null : Number(v);
+        };
+        const dcShopColorIn = (shops, sid) => {
+          const i = (shops || []).findIndex((s) => s.shop_id === sid);
+          return dcPalette[(i < 0 ? 0 : i) % dcPalette.length];
+        };
+        const dcShopColor = (sid) => dcShopColorIn(dcShops.value, sid);
+
+        const dcMonthEnd = (month) => {
+          const [y, mo] = month.split('-').map(Number);
+          const last = new Date(y, mo, 0).getDate();
+          return `${month}-${pad2(last)}`;
+        };
+        const dcDatesBetween = (a, b) => {
+          const out = [];
+          const s = new Date(a + 'T00:00:00');
+          const e = new Date(b + 'T00:00:00');
+          if (isNaN(s) || isNaN(e) || s > e) return out;
+          for (let d = new Date(s); d <= e && out.length < 400; d.setDate(d.getDate() + 1)) out.push(isoOf(d));
+          return out;
+        };
+
+        const dcFetchMonth = async (month) => {
+          if (dcMonthCache[month]) return dcMonthCache[month];
+          const res = await fetch('/api/shop-daily/table?month=' + encodeURIComponent(month) + '&include_empty=0');
+          const d = await res.json();
+          if (!res.ok || d.ok === false) throw new Error(d.detail || d.error || '读取失败');
+          dcMonthCache[month] = d;
+          return d;
+        };
+
+        const dcDefaultShopIds = (shops, days) => {
+          const score = (s) => days.reduce((acc, d) => {
+            const c = s.cells ? s.cells[d] : null;
+            return acc + (c ? Number(c.clicks || 0) : 0);
+          }, 0);
+          return shops.slice()
+            .sort((a, b) => score(b) - score(a) || String(a.display_name).localeCompare(String(b.display_name), 'zh-CN'))
+            .slice(0, 6)
+            .map((s) => s.shop_id);
+        };
+
+        const dcSetMonthRange = () => {
+          const m = dailyMonth.value || todayIso().slice(0, 7);
+          const first = `${m}-01`;
+          const end = dcMonthEnd(m);
+          const today = todayIso();
+          const y = daysAgo(1);   // 当天数据通常还没同步完整，默认看到昨天
+          dcStart.value = first;
+          if (m === today.slice(0, 7)) dcEnd.value = (y >= first && y <= end) ? y : today;
+          else dcEnd.value = end;
+        };
+
+        const dcLoad = async () => {
+          if (!dcStart.value || !dcEnd.value) return;
+          if (dcStart.value > dcEnd.value) dcEnd.value = dcStart.value;
+          const range = dcDatesBetween(dcStart.value, dcEnd.value);
+          if (!range.length) { dcDays.value = []; dcShops.value = []; dcMsg.value = ''; await nextTick(); dcPaint(); return; }
+          dcLoading.value = true;
+          dcMsg.value = '';
+          try {
+            const months = Array.from(new Set(range.map((d) => d.slice(0, 7))));
+            const tables = [];
+            for (const m of months) tables.push(await dcFetchMonth(m));
+            const byShop = {};
+            for (const t of tables) {
+              for (const s of (t.shops || [])) {
+                const sid = String(s.shop_id);
+                const e = byShop[sid] || (byShop[sid] = {
+                  shop_id: sid,
+                  display_name: s.display_name || s.shop_name || sid,
+                  cells: {},
+                });
+                Object.assign(e.cells, s.cells || {});
+              }
+            }
+            const shops = Object.values(byShop);
+            const hasAny = (d) => shops.some((s) => s.cells && s.cells[d]);
+            let i0 = 0;
+            let i1 = range.length - 1;
+            while (i0 <= i1 && !hasAny(range[i0])) i0++;
+            while (i1 >= i0 && !hasAny(range[i1])) i1--;
+            const days = i0 <= i1 ? range.slice(i0, i1 + 1) : [];
+            shops.sort((a, b) => String(a.display_name).localeCompare(String(b.display_name), 'zh-CN'));
+            dcDays.value = days;
+            dcShops.value = shops;
+            const valid = new Set(shops.map((s) => s.shop_id));
+            const kept = dcShopIds.value.filter((id) => valid.has(id));
+            dcShopIds.value = kept.length ? kept : dcDefaultShopIds(shops, days);
+            if (!shops.length) dcMsg.value = '所选时间还没有数据，可先点上方「同步最近 7 天」/「同步本月」';
+            dcTip.value = null;
+            await nextTick();
+            dcPaint();
+          } catch (e) {
+            dcMsg.value = '读取失败：' + (e.message || '网络异常');
+          } finally {
+            dcLoading.value = false;
+          }
+        };
+
+        const dcEnsureInit = async () => {
+          dcBind();
+          if (dcInited && dcStart.value) return;
+          dcInited = true;
+          dcSetMonthRange();
+          await dcLoad();
+        };
+        const dailyMonthChange = async () => {
+          await loadDailyTable();
+          dcInited = true;
+          dcSetMonthRange();
+          await dcLoad();
+        };
+        const dcQuick = async (days) => {
+          if (!days) {
+            dcSetMonthRange();
+          } else {
+            dcEnd.value = daysAgo(1);
+            dcStart.value = daysAgo(days);
+          }
+          await dcLoad();
+        };
+        const dcToggleMetric = (key) => {
+          const cur = dcMetrics.value.slice();
+          const i = cur.indexOf(key);
+          if (i >= 0) cur.splice(i, 1); else cur.push(key);
+          // 按定义顺序排，导出图的面板顺序稳定
+          dcMetrics.value = dcMetricDefs.map((m) => m.key).filter((k) => cur.includes(k));
+        };
+        const dcToggleShop = (id) => {
+          const cur = dcShopIds.value.slice();
+          const i = cur.indexOf(id);
+          if (i >= 0) cur.splice(i, 1); else cur.push(id);
+          dcShopIds.value = cur;
+        };
+        const dcSelectAllShops = () => { dcShopIds.value = dcShops.value.map((s) => s.shop_id); };
+        const dcClearShops = () => { dcShopIds.value = []; };
+        const dcTipHide = () => { dcTip.value = null; };
+
+        const dcFont = (px, weight) => `${weight || 400} ${px}px -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif`;
+        const dcNiceMax = (v) => {
+          if (!(v > 0)) return 1;
+          const exp = Math.pow(10, Math.floor(Math.log10(v)));
+          const f = v / exp;
+          const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
+          return nice * exp;
+        };
+        const dcTickText = (key, v, nice) => {
+          if (key === 'ratio') return Number(v).toFixed(2);
+          if (nice >= 1000) return Math.round(v).toLocaleString('en-US');
+          if (nice < 10) return Number(v).toFixed(1);
+          return Math.round(v).toLocaleString('en-US');
+        };
+        const dcWrap = (ctx, text, maxW) => {
+          const out = [];
+          let cur = '';
+          for (const ch of String(text || '')) {
+            if (cur && ctx.measureText(cur + ch).width > maxW) { out.push(cur); cur = ch; } else cur += ch;
+          }
+          if (cur) out.push(cur);
+          return out.length ? out : [''];
+        };
+        const dcThemeColors = (forceLight) => {
+          if (forceLight) {
+            return { bg: '#ffffff', title: '#0f172a', sub: '#64748b', axis: '#94a3b8', grid: '#e2e8f0' };
+          }
+          let cs = null;
+          try { cs = getComputedStyle(document.documentElement); } catch (e) { cs = null; }
+          const v = (name, fb) => {
+            const x = cs ? cs.getPropertyValue(name).trim() : '';
+            return x || fb;
+          };
+          const dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          return dark ? {
+            bg: v('--surface-content', '#242426'),
+            title: v('--label-primary', '#f5f5f7'),
+            sub: v('--label-secondary', '#a1a1a6'),
+            axis: v('--label-tertiary', '#8e8e93'),
+            grid: v('--separator', '#38383a'),
+          } : {
+            bg: '#ffffff', title: '#0f172a', sub: '#64748b', axis: '#94a3b8', grid: '#e2e8f0',
+          };
+        };
+
+        const dcRender = (ctx, W, opt) => {
+          const ex = !!opt.exportMode;
+          const th = opt.theme;
+          const mL = ex ? 40 : 16;
+          const x0 = ex ? 86 : 58;
+          const x1 = W - (ex ? 32 : 16);
+          const days = opt.days || [];
+          const shopsAll = opt.shops || [];
+          const metrics = (opt.metrics || []).filter((k) => dcMetricDefs.some((m) => m.key === k));
+          const selected = shopsAll.filter((s) => opt.selectedShopIds.includes(s.shop_id));
+          const layout = { height: 0, panels: [], days, shops: shopsAll, selected: opt.selectedShopIds, W };
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          let y = ex ? 34 : 26;
+          ctx.fillStyle = th.title;
+          ctx.font = dcFont(ex ? 20 : 17, 700);
+          ctx.fillText(opt.title || '店铺日报趋势', mL, y);
+          y += ex ? 28 : 24;
+          ctx.fillStyle = th.sub;
+          ctx.font = dcFont(ex ? 13 : 12, 400);
+          ctx.fillText(opt.rangeText || '', mL, y);
+          y += ex ? 26 : 22;
+          // 图例（颜色 = 店铺，所有指标面板共用）
+          ctx.font = dcFont(ex ? 13 : 11.5, 500);
+          let lx = mL;
+          for (const s of selected) {
+            const name = s.display_name || s.shop_id;
+            const need = ctx.measureText(name).width + 22;
+            if (lx + need > W - mL && lx > mL) { lx = mL; y += 19; }
+            ctx.fillStyle = dcShopColorIn(shopsAll, s.shop_id);
+            ctx.beginPath(); ctx.arc(lx + 5, y, 4, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = th.title;
+            ctx.textAlign = 'left';
+            ctx.fillText(name, lx + 14, y);
+            lx += need + 10;
+          }
+          y += 14;
+          if (!metrics.length || !days.length || !selected.length) {
+            const msg = !metrics.length ? '请至少勾选一个指标'
+              : !days.length ? '所选时间没有数据，可先点上方「同步最近 7 天」/「同步本月」'
+              : '请勾选要对比的店铺';
+            ctx.fillStyle = th.sub;
+            ctx.font = dcFont(ex ? 14 : 12.5, 400);
+            ctx.textAlign = 'center';
+            ctx.fillText(msg, W / 2, y + 50);
+            ctx.textAlign = 'left';
+            layout.height = y + 104 + (ex ? 24 : 6);
+            return layout;
+          }
+          const panelH = ex ? 250 : 228;
+          const n = days.length;
+          const xAt = (i) => (n === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * i / (n - 1));
+          for (const key of metrics) {
+            const oy = y + 8;
+            const py0 = oy + 36;
+            const py1 = oy + panelH - 26;
+            ctx.textAlign = 'left';
+            ctx.fillStyle = th.title;
+            ctx.font = dcFont(ex ? 14.5 : 13, 600);
+            ctx.fillText(dcMetricLabel(key) + (dcMetricUnit(key) ? `（${dcMetricUnit(key)}）` : ''), x0, oy + 14);
+            let max = null;
+            for (const s of selected) {
+              for (const d of days) {
+                const v = dcCellValue(s, d, key);
+                if (v !== null && (max === null || v > max)) max = v;
+              }
+            }
+            if (max === null) {
+              ctx.fillStyle = th.sub;
+              ctx.font = dcFont(ex ? 13 : 12, 400);
+              ctx.textAlign = 'center';
+              ctx.fillText('暂无数据', (x0 + x1) / 2, (py0 + py1) / 2);
+              ctx.textAlign = 'left';
+              layout.panels.push({ metric: key, oy, panelH, x0, x1, py0, py1, n, empty: true });
+              y += panelH;
+              continue;
+            }
+            const nice = dcNiceMax(max);
+            const ticks = 4;
+            ctx.font = dcFont(ex ? 12 : 10.5, 400);
+            for (let t = 0; t <= ticks; t++) {
+              const val = nice * t / ticks;
+              const yy = py1 - (py1 - py0) * t / ticks;
+              if (t > 0) {
+                ctx.strokeStyle = th.grid;
+                ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(x0, Math.round(yy) + 0.5); ctx.lineTo(x1, Math.round(yy) + 0.5); ctx.stroke();
+              }
+              ctx.fillStyle = th.axis;
+              ctx.textAlign = 'right';
+              ctx.fillText(dcTickText(key, val, nice), x0 - 8, yy);
+            }
+            const maxLabels = Math.max(2, Math.floor((x1 - x0) / (ex ? 66 : 52)));
+            const step = Math.max(1, Math.ceil(n / maxLabels));
+            ctx.fillStyle = th.axis;
+            ctx.textAlign = 'center';
+            ctx.font = dcFont(ex ? 12 : 10.5, 400);
+            for (let i = 0; i < n; i++) {
+              if (i % step !== 0 && i !== n - 1) continue;
+              if (i !== n - 1 && (n - 1 - i) < step * 0.55) continue;
+              const d = days[i];
+              ctx.fillText(`${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`, xAt(i), py1 + 15);
+            }
+            ctx.strokeStyle = th.grid;
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(x0, Math.round(py1) + 0.5); ctx.lineTo(x1, Math.round(py1) + 0.5); ctx.stroke();
+            const yAt = (v) => py1 - (py1 - py0) * (v / nice);
+            for (const s of selected) {
+              const color = dcShopColorIn(shopsAll, s.shop_id);
+              ctx.strokeStyle = color;
+              ctx.lineWidth = ex ? 2.4 : 2;
+              ctx.lineJoin = 'round';
+              ctx.lineCap = 'round';
+              let open = false;
+              ctx.beginPath();
+              for (let i = 0; i < n; i++) {
+                const v = dcCellValue(s, days[i], key);
+                if (v === null) { open = false; continue; }
+                const px = xAt(i);
+                const py = yAt(v);
+                if (!open) { ctx.moveTo(px, py); open = true; } else ctx.lineTo(px, py);
+              }
+              ctx.stroke();
+              if (n <= 35) {
+                ctx.fillStyle = color;
+                for (let i = 0; i < n; i++) {
+                  const v = dcCellValue(s, days[i], key);
+                  if (v === null) continue;
+                  ctx.beginPath();
+                  ctx.arc(xAt(i), yAt(v), n > 20 ? 1.8 : 2.3, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+            }
+            layout.panels.push({ metric: key, oy, panelH, x0, x1, py0, py1, n, empty: false });
+            y += panelH;
+          }
+          if (ex && opt.footerText) {
+            ctx.fillStyle = th.sub;
+            ctx.font = dcFont(11.5, 400);
+            ctx.textAlign = 'left';
+            const lines = dcWrap(ctx, opt.footerText, W - mL * 2);
+            y += 12;
+            for (const ln of lines) { y += 18; ctx.fillText(ln, mL, y); }
+          }
+          layout.height = y + (ex ? 26 : 12);
+          return layout;
+        };
+
+        const dcRangeText = (forExport) => {
+          const a = dcStart.value || '—';
+          const b = dcEnd.value || '—';
+          const base = `${a} ~ ${b} · 共 ${dcDays.value.length} 天 · ${dcShopIds.value.length} 家店铺`;
+          if (!forExport) return base;
+          const d = new Date();
+          const ts = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+          return `${base} · 导出 ${ts}`;
+        };
+
+        const dcPaint = () => {
+          const cv = dcCanvasRef.value;
+          if (!cv) return;
+          let probe = null;
+          try { probe = document.createElement('canvas').getContext('2d'); } catch (e) { probe = null; }
+          if (!probe) return;  // 无 canvas 环境（如 jsdom）直接跳过绘制
+          const W = Math.max(360, (cv.parentElement && cv.parentElement.clientWidth) || 900);
+          const base = {
+            metrics: dcMetrics.value,
+            days: dcDays.value,
+            shops: dcShops.value,
+            selectedShopIds: dcShopIds.value,
+            theme: dcThemeColors(false),
+            title: '店铺日报趋势',
+            rangeText: dcRangeText(false),
+            exportMode: false,
+          };
+          const layout = dcRender(probe, W, base);
+          const dpr = Math.min(window.devicePixelRatio || 1, 3);
+          cv.width = Math.round(W * dpr);
+          cv.height = Math.round(layout.height * dpr);
+          cv.style.width = W + 'px';
+          cv.style.height = layout.height + 'px';
+          const ctx = cv.getContext('2d');
+          if (!ctx) return;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          dcLayout = dcRender(ctx, W, base);
+          dcLayout.W = W;
+        };
+
+        const dcOnMove = (ev) => {
+          const cv = dcCanvasRef.value;
+          const L = dcLayout;
+          if (!cv || !L || !L.panels || !L.panels.length) { dcTip.value = null; return; }
+          const rect = cv.getBoundingClientRect();
+          const x = ev.clientX - rect.left;
+          const y = ev.clientY - rect.top;
+          let hit = null;
+          for (const p of L.panels) {
+            if (y >= p.oy && y < p.oy + p.panelH) { hit = p; break; }
+          }
+          if (!hit || hit.empty || x < hit.x0 - 8 || x > hit.x1 + 8) { dcTip.value = null; return; }
+          const n = hit.n;
+          const idx = n <= 1 ? 0 : Math.round((x - hit.x0) / (hit.x1 - hit.x0) * (n - 1));
+          const i = Math.max(0, Math.min(n - 1, idx));
+          const day = L.days[i];
+          const rows = L.shops
+            .filter((s) => L.selected.includes(s.shop_id))
+            .map((s) => ({
+              name: s.display_name || s.shop_id,
+              color: dcShopColorIn(L.shops, s.shop_id),
+              raw: dcCellValue(s, day, hit.metric),
+              val: dcFmtVal(hit.metric, dcCellValue(s, day, hit.metric)),
+            }))
+            .sort((a, b) => (b.raw === null ? -Infinity : b.raw) - (a.raw === null ? -Infinity : a.raw))
+            .map((r) => ({ name: r.name, color: r.color, val: r.val }));
+          const cx = Math.min(Math.max(x, 96), Math.max(96, L.W - 96));
+          dcTip.value = { x: cx, y: hit.oy + 44, day, label: dcMetricLabel(hit.metric), rows };
+        };
+
+        const dcExport = () => {
+          if (dcLoading.value) return;
+          if (!dcMetrics.value.length || !dcDays.value.length || !dcShopIds.value.length) {
+            showToast('先勾选指标、店铺，并确认所选时间有数据');
+            return;
+          }
+          try {
+            const W = 1400;
+            const scale = 2;
+            const base = {
+              metrics: dcMetrics.value,
+              days: dcDays.value,
+              shops: dcShops.value,
+              selectedShopIds: dcShopIds.value,
+              theme: dcThemeColors(true),
+              title: '店铺日报趋势',
+              rangeText: dcRangeText(true),
+              exportMode: true,
+              footerText: '口径：广告点击 / 广告花费来自赛狐店铺维度报表（SP + SB + SD 合计）；会话 / 浏览量来自亚马逊业务报告（通常 T+1 ~ T+4 到数，未到的天不连线）。',
+            };
+            const probe = document.createElement('canvas').getContext('2d');
+            if (!probe) { showToast('当前浏览器不支持导出图片'); return; }
+            const layout = dcRender(probe, W, base);
+            const cv = document.createElement('canvas');
+            cv.width = W * scale;
+            cv.height = Math.round(layout.height * scale);
+            const ctx = cv.getContext('2d');
+            if (!ctx) { showToast('当前浏览器不支持导出图片'); return; }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, cv.width, cv.height);
+            ctx.setTransform(scale, 0, 0, scale, 0, 0);
+            dcRender(ctx, W, base);
+            const name = `店铺日报_${dcStart.value}_${dcEnd.value}.png`;
+            const a = document.createElement('a');
+            a.href = cv.toDataURL('image/png');
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast('已导出 ' + name);
+          } catch (e) {
+            showToast('导出失败：' + (e.message || '浏览器不支持'));
+          }
+        };
+
+        const dcBind = () => {
+          if (dcBound) return;
+          dcBound = true;
+          window.addEventListener('resize', () => { if (activeTab.value === 'daily') dcPaint(); });
+          if (window.matchMedia) {
+            const mq = window.matchMedia('(prefers-color-scheme: dark)');
+            const fn = () => { if (activeTab.value === 'daily') dcPaint(); };
+            if (mq.addEventListener) mq.addEventListener('change', fn);
+            else if (mq.addListener) mq.addListener(fn);
+          }
+        };
+        watch(dcMetrics, () => { nextTick(dcPaint); });
+        watch(dcShopIds, () => { nextTick(dcPaint); });
 
         /* ============ Tab 切换 ============ */
 
@@ -12170,6 +12758,7 @@
           }
           if (tab === 'daily') {
             await loadDailyTable();
+            await dcEnsureInit();
           }
           if (tab === 'finance') {
             await loadDbShops();
@@ -12288,6 +12877,9 @@
           dailyDays, dailyMetrics, dayLabel, isWeekend, dailyCellText,
           isPending, pendingTitle,
           loadDailyTable, syncDaily,
+          dcMetricDefs, dcMetrics, dcShopIds, dcStart, dcEnd, dcLoading, dcMsg, dcDays, dcShops,
+          dcCanvasRef, dcTip, dcShopColor, dcToggleMetric, dcToggleShop, dcSelectAllShops, dcClearShops,
+          dcQuick, dcLoad, dcExport, dcOnMove, dcTipHide, dailyMonthChange, dcCellValue,
           /* 财务核算 v2.17 */
           finPeriodType, finMonth, finPeriodKey, finPeriods, finRows, finTotal,
           finTaxFormula, finLoading, finMsg, finShopIds, finShopPanel, finExpanded,
