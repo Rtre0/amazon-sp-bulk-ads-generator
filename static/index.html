@@ -9746,25 +9746,25 @@
           };
         };
 
+        // 纵轴：最大刻度 = 实际最大读数（不再往上凑整到 1.0 / 500，避免半张图空着、波折被压扁）
+        // zeroBased=true（叠加对比）从 0 起；false（分店分开 / 归一化）从实际最小读数起
         const dcNiceAxis = (minV, maxV, zeroBased) => {
-          if (zeroBased) {
-            const hi = dcNiceMax(maxV);
-            return { lo: 0, hi, step: hi / 4 };
-          }
-          let lo = minV;
+          let lo = zeroBased ? 0 : minV;
           let hi = maxV;
-          if (hi === lo) {
+          if (!(hi > lo)) {
             const pad = Math.abs(hi) > 0 ? Math.abs(hi) * 0.1 : 1;
-            lo -= pad; hi += pad;
+            if (!zeroBased) lo -= pad;
+            hi += pad;
+            if (zeroBased && lo < 0) lo = 0;
           }
-          const rawStep = (hi - lo) / 4;
-          const exp = Math.pow(10, Math.floor(Math.log10(rawStep)));
-          const f = rawStep / exp;
-          const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * exp;
-          lo = Math.floor(lo / step) * step;
-          hi = Math.ceil(hi / step) * step;
-          if (hi === lo) hi = lo + step * 4;
-          return { lo, hi, step };
+          return { lo, hi, step: (hi - lo) / 4 };
+        };
+        const dcAxisLabel = (key, val, axis, norm) => {
+          if (norm) return String(Math.round(val));
+          const span = axis.hi - axis.lo;
+          if (key === 'ratio' || key === 'cost_per_session') return val.toFixed(2);
+          if (key === 'cost') return span < 50 ? val.toFixed(1) : Math.round(val).toLocaleString('en-US');
+          return span < 40 ? val.toFixed(1) : Math.round(val).toLocaleString('en-US');
         };
 
         const dcRender = (ctx, W, opt) => {
@@ -9868,10 +9868,11 @@
               ctx.textAlign = 'center';
               ctx.fillText('暂无数据', (px0 + px1) / 2, (py0 + py1) / 2);
               ctx.textAlign = 'left';
-              layout.panels.push({ metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1, cx0, cx1: cx0 + cw, py0, py1, n, empty: true, norm: false, means: {} });
+              layout.panels.push({ metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1, cx0, cx1: cx0 + cw, py0, py1, n, empty: true, norm: false, means: {}, axis: null });
               return;
             }
-            const axis = dcNiceAxis(min, max, mode !== 'norm');
+            // 叠加对比从 0 起、分店分开 / 归一化贴着实际波动范围；最大刻度统一 = 实际最大读数
+            const axis = dcNiceAxis(min, max, mode === 'overlay');
             const ticks = 4;
             ctx.font = dcFont(ex ? 12 : 10.5, 400);
             for (let t = 0; t <= ticks; t++) {
@@ -9884,8 +9885,7 @@
               }
               ctx.fillStyle = th.axis;
               ctx.textAlign = 'right';
-              const lab = mode === 'norm' ? String(Math.round(val)) : dcTickText(key, val, axis.hi);
-              ctx.fillText(lab, px0 - 8, yy);
+              ctx.fillText(dcAxisLabel(key, val, axis, mode === 'norm'), px0 - 8, yy);
             }
             const maxLabels = Math.max(2, Math.floor((px1 - px0) / (ex ? 66 : 52)));
             const step = Math.max(1, Math.ceil(n / maxLabels));
@@ -9936,6 +9936,7 @@
             layout.panels.push({
               metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1,
               cx0, cx1: cx0 + cw, py0, py1, n, empty: false, norm: mode === 'norm', means: meanOf,
+              axis: { lo: axis.lo, hi: axis.hi, step: axis.step },
             });
           };
 
