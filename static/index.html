@@ -9404,12 +9404,12 @@
 
         const dailyDays = computed(() => (dailyData.value ? dailyData.value.days : []));
 
-        // 每个店铺 4 行：点击 / 会话 / 点击占会话比 / 花费÷会话
+        // 每个店铺 4 行：广告点击 / 会话 / 自然流比例 / 每次会话成本
         const dailyMetrics = [
           { key: 'clicks', label: '广告点击', rowClass: '', cellClass: 'text-slate-700' },
           { key: 'sessions', label: '会话', rowClass: 'bg-slate-50', cellClass: 'text-slate-700' },
-          { key: 'ratio', label: '点击÷会话', rowClass: 'bg-[#fffbe8]', cellClass: 'text-slate-900 font-semibold' },
-          { key: 'cost_per_session', label: '花费÷会话', rowClass: '', cellClass: 'text-slate-700' },
+          { key: 'ratio', label: '自然流比例', rowClass: 'bg-[#fffbe8]', cellClass: 'text-slate-900 font-semibold' },
+          { key: 'cost_per_session', label: '每次会话成本', rowClass: '', cellClass: 'text-slate-700' },
         ];
 
         const dayLabel = (d) => `${Number(d.slice(8, 10))}日`;
@@ -9507,8 +9507,8 @@
           { key: 'sessions', label: '会话', unit: '次' },
           { key: 'cost', label: '广告花费', unit: '¥' },
           { key: 'pv', label: '浏览量', unit: '次' },
-          { key: 'ratio', label: '点击÷会话', unit: '' },
-          { key: 'cost_per_session', label: '花费÷会话', unit: '¥' },
+          { key: 'ratio', label: '自然流比例', unit: '' },
+          { key: 'cost_per_session', label: '每次会话成本', unit: '¥' },
         ];
         const dcPalette = ['#2563eb', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4',
           '#ec4899', '#84cc16', '#f97316', '#6366f1', '#14b8a6', '#a855f7',

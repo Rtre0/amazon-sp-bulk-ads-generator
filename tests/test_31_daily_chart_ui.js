@@ -147,7 +147,8 @@ const qa = (sel) => [...window.document.querySelectorAll(sel)];
   check('店铺日报页下方有趋势图卡片', !!sec);
   const secText = sec ? sec.textContent : '';
   check('6 个指标可勾选',
-        ['广告点击', '会话', '广告花费', '浏览量', '点击÷会话', '花费÷会话'].every(t => secText.includes(t))
+        ['广告点击', '会话', '广告花费', '浏览量', '自然流比例', '每次会话成本'].every(t => secText.includes(t))
+        && !secText.includes('点击÷会话') && !secText.includes('花费÷会话')
         && qa('#daily-chart input[type=checkbox][value]').length === 6,
         String(qa('#daily-chart input[type=checkbox][value]').length));
   check('有开始 / 结束日期输入', !!q('#dc-start') && !!q('#dc-end')
