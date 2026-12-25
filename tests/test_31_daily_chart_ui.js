@@ -155,6 +155,11 @@ const qa = (sel) => [...window.document.querySelectorAll(sel)];
   check('有 4 个时间快捷按钮', ['近 7 天', '近 14 天', '近 30 天', '当前月份'].every(t => secText.includes(t)));
   check('有「导出 PNG 图片」按钮', !!q('#daily-chart-export') && secText.includes('导出 PNG 图片'));
   check('有画布', !!q('#daily-chart-canvas'));
+  check('有 3 种看图方式（分店分开 / 叠加对比 / 归一化）',
+        ['分店分开', '叠加对比', '归一化'].every(t => secText.includes(t))
+        && qa('#dc-mode button').length === 3,
+        String(qa('#dc-mode button').length));
+  check('默认看图方式 = 分店分开（避免多家店叠在一起看不出差别）', vm.dcMode === 'split', vm.dcMode);
 
   console.log('\n[2] 切到店铺日报 → 自动初始化趋势图');
   calls.length = 0;
@@ -215,6 +220,48 @@ const qa = (sel) => [...window.document.querySelectorAll(sel)];
   metricBoxes[3].dispatchEvent(new window.Event('change'));
   await sleep(60);
   check('在页面上勾指标生效', vm.dcMetrics.includes('pv'), JSON.stringify(vm.dcMetrics));
+
+  console.log('\n[3b] 看图方式：分店分开 / 叠加对比 / 归一化（用假 ctx 跑真实渲染函数）');
+  const fakeCtx = () => {
+    const c = { textBaseline: '', textAlign: '', fillStyle: '', strokeStyle: '', font: '', lineWidth: 1, lineJoin: '', lineCap: '' };
+    for (const fn of ['fillText', 'beginPath', 'arc', 'fill', 'moveTo', 'lineTo', 'stroke']) c[fn] = () => {};
+    c.measureText = (t) => ({ width: String(t).length * 7 });
+    return c;
+  };
+  const TH = { bg: '#fff', title: '#000', sub: '#666', axis: '#999', grid: '#eee' };
+  vm.dcShopIds = ['s3', 's4', 's5'];
+  await sleep(80);
+  const baseOpt = {
+    days: vm.dcDays, shops: vm.dcShops, selectedShopIds: vm.dcShopIds, theme: TH,
+    title: '店铺日报趋势', rangeText: 'r', exportMode: false,
+  };
+  const Lsplit = vm.dcRender(fakeCtx(), 900, { ...baseOpt, metrics: ['clicks', 'sessions'], mode: 'split' });
+  check('分店分开：每个指标 × 每家店各一张小图（2 指标 × 3 店 = 6 张）',
+        Lsplit.panels.length === 6 && Lsplit.panels.every(p => p.shopIds.length === 1),
+        String(Lsplit.panels.length));
+  check('分店分开：每张图各自纵轴（两列排布：前两张同一行、第三张换行）',
+        Lsplit.panels[0].x1 - Lsplit.panels[0].x0 < 460
+        && Lsplit.panels[0].oy === Lsplit.panels[1].oy && Lsplit.panels[2].oy > Lsplit.panels[0].oy,
+        JSON.stringify({ w: Math.round(Lsplit.panels[0].x1 - Lsplit.panels[0].x0), oy0: Lsplit.panels[0].oy, oy1: Lsplit.panels[1].oy }));
+  const Lov = vm.dcRender(fakeCtx(), 900, { ...baseOpt, metrics: ['clicks', 'sessions'], mode: 'overlay' });
+  check('叠加对比：每个指标一张图，3 家店画在同一张里',
+        Lov.panels.length === 2 && Lov.panels.every(p => p.shopIds.length === 3),
+        String(Lov.panels.length));
+  const Lnorm = vm.dcRender(fakeCtx(), 900, { ...baseOpt, metrics: ['clicks'], mode: 'norm' });
+  check('归一化：每店按区间均值 = 100 折算（均值已算出）',
+        Lnorm.panels.length === 1 && Lnorm.panels[0].norm === true
+        && ['s3', 's4', 's5'].every(id => Lnorm.panels[0].means[id] > 0),
+        JSON.stringify(Lnorm.panels[0].means));
+  // 点击页面上的模式按钮
+  qa('#dc-mode button')[1].click();
+  await sleep(80);
+  check('点「叠加对比」切到 overlay', vm.dcMode === 'overlay', vm.dcMode);
+  qa('#dc-mode button')[2].click();
+  await sleep(80);
+  check('点「归一化」切到 norm', vm.dcMode === 'norm', vm.dcMode);
+  qa('#dc-mode button')[0].click();
+  await sleep(80);
+  check('点回「分店分开」', vm.dcMode === 'split', vm.dcMode);
 
   console.log('\n[4] 时间切换（近 7 天 / 当前月份 / 跨月）');
   calls.length = 0;
