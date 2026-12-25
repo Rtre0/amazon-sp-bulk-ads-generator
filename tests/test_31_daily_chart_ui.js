@@ -244,6 +244,14 @@ const qa = (sel) => [...window.document.querySelectorAll(sel)];
         Lsplit.panels[0].x1 - Lsplit.panels[0].x0 < 460
         && Lsplit.panels[0].oy === Lsplit.panels[1].oy && Lsplit.panels[2].oy > Lsplit.panels[0].oy,
         JSON.stringify({ w: Math.round(Lsplit.panels[0].x1 - Lsplit.panels[0].x0), oy0: Lsplit.panels[0].oy, oy1: Lsplit.panels[1].oy }));
+  // 悬停命中：两列并排时，右列小图必须命中右列自己的面板（之前只看 y，永远命中左列 → 右列悬停没反应）
+  const pL = Lsplit.panels[0], pR = Lsplit.panels[1];
+  const yMid = pL.oy + Math.floor(pL.panelH / 2);
+  const xL = Math.round((pL.x0 + pL.x1) / 2), xR = Math.round((pR.x0 + pR.x1) / 2);
+  const hitL = vm.dcHitPanel(Lsplit, xL, yMid), hitR = vm.dcHitPanel(Lsplit, xR, yMid);
+  check('左列悬停命中左列小图', hitL === pL && hitL.shopIds[0] === 's3', JSON.stringify(hitL && hitL.shopIds));
+  check('右列悬停命中右列小图（修复前命中不到）', hitR === pR && hitR.shopIds[0] === 's4', JSON.stringify(hitR && hitR.shopIds));
+  check('两列之间的缝隙不命中任何小图', vm.dcHitPanel(Lsplit, Math.round((pL.cx1 + pR.cx0) / 2), yMid) === null);
   const Lov = vm.dcRender(fakeCtx(), 900, { ...baseOpt, metrics: ['clicks', 'sessions'], mode: 'overlay' });
   check('叠加对比：每个指标一张图，3 家店画在同一张里',
         Lov.panels.length === 2 && Lov.panels.every(p => p.shopIds.length === 3),

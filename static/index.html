@@ -9868,7 +9868,7 @@
               ctx.textAlign = 'center';
               ctx.fillText('暂无数据', (px0 + px1) / 2, (py0 + py1) / 2);
               ctx.textAlign = 'left';
-              layout.panels.push({ metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1, py0, py1, n, empty: true, norm: false, means: {} });
+              layout.panels.push({ metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1, cx0, cx1: cx0 + cw, py0, py1, n, empty: true, norm: false, means: {} });
               return;
             }
             const axis = dcNiceAxis(min, max, mode !== 'norm');
@@ -9935,7 +9935,7 @@
             }
             layout.panels.push({
               metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1,
-              py0, py1, n, empty: false, norm: mode === 'norm', means: meanOf,
+              cx0, cx1: cx0 + cw, py0, py1, n, empty: false, norm: mode === 'norm', means: meanOf,
             });
           };
 
@@ -10016,6 +10016,17 @@
           dcLayout.W = W;
         };
 
+        // 命中哪个小图：y 在面板行内 + x 在面板格子内（分店分开是两列并排，只看 y 会永远命中左列）
+        const dcHitPanel = (L, x, y) => {
+          if (!L || !L.panels || !L.panels.length) return null;
+          for (const p of L.panels) {
+            const bx0 = p.cx0 !== undefined ? p.cx0 : p.x0 - 80;
+            const bx1 = p.cx1 !== undefined ? p.cx1 : p.x1 + 8;
+            if (y >= p.oy && y < p.oy + p.panelH && x >= bx0 && x <= bx1) return p;
+          }
+          return null;
+        };
+
         const dcOnMove = (ev) => {
           const cv = dcCanvasRef.value;
           const L = dcLayout;
@@ -10023,10 +10034,7 @@
           const rect = cv.getBoundingClientRect();
           const x = ev.clientX - rect.left;
           const y = ev.clientY - rect.top;
-          let hit = null;
-          for (const p of L.panels) {
-            if (y >= p.oy && y < p.oy + p.panelH) { hit = p; break; }
-          }
+          const hit = dcHitPanel(L, x, y);
           if (!hit || hit.empty || x < hit.x0 - 8 || x > hit.x1 + 8) { dcTip.value = null; return; }
           const n = hit.n;
           const idx = n <= 1 ? 0 : Math.round((x - hit.x0) / (hit.x1 - hit.x0) * (n - 1));
@@ -13002,7 +13010,7 @@
           dcMetricDefs, dcMetrics, dcShopIds, dcStart, dcEnd, dcLoading, dcMsg, dcDays, dcShops,
           dcCanvasRef, dcTip, dcShopColor, dcToggleMetric, dcToggleShop, dcSelectAllShops, dcClearShops,
           dcQuick, dcLoad, dcExport, dcOnMove, dcTipHide, dailyMonthChange, dcCellValue,
-          dcMode, dcModeDefs, dcModeHint, dcSetMode, dcRender, dcNiceAxis,
+          dcMode, dcModeDefs, dcModeHint, dcSetMode, dcRender, dcNiceAxis, dcHitPanel,
           /* 财务核算 v2.17 */
           finPeriodType, finMonth, finPeriodKey, finPeriods, finRows, finTotal,
           finTaxFormula, finLoading, finMsg, finShopIds, finShopPanel, finExpanded,
