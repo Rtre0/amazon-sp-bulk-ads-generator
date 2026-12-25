@@ -3481,6 +3481,17 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] text-slate-500">看图方式</span>
+          <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden" id="dc-mode">
+            <button v-for="m in dcModeDefs" :key="m.key" type="button" @click="dcSetMode(m.key)"
+                    :class="['px-2.5 py-1 text-[11px] transition-colors',
+                             dcMode === m.key ? 'bg-blue-600 text-white font-semibold' : 'bg-white text-slate-600 hover:bg-slate-50']"
+                    :title="m.hint">{{ m.label }}</button>
+          </div>
+          <span class="text-[11px] text-slate-400">{{ dcModeHint }}</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
           <span class="text-[11px] text-slate-500">时间</span>
           <input type="date" id="dc-start" v-model="dcStart" :max="dcEnd || undefined" @change="dcLoad()"
                  class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
@@ -9503,6 +9514,18 @@
           '#ec4899', '#84cc16', '#f97316', '#6366f1', '#14b8a6', '#a855f7',
           '#e11d48', '#0ea5e9', '#b45309', '#64748b'];
 
+        const dcModeDefs = [
+          { key: 'split', label: '分店分开', hint: '每家店单独一张小图、各自纵轴，波折看得最清楚（默认）' },
+          { key: 'overlay', label: '叠加对比', hint: '勾选的店画在同一张图里，看绝对值高低' },
+          { key: 'norm', label: '归一化', hint: '各店按区间均值 = 100 折算，只看谁涨谁跌' },
+        ];
+        const dcMode = ref('split');
+        const dcModeHint = computed(() => {
+          const m = dcModeDefs.find((x) => x.key === dcMode.value);
+          return m ? m.hint : '';
+        });
+        const dcSetMode = (key) => { dcMode.value = key; };
+
         const dcMetrics = ref(['clicks', 'sessions']);
         const dcShopIds = ref([]);
         const dcStart = ref('');
@@ -9723,9 +9746,31 @@
           };
         };
 
+        const dcNiceAxis = (minV, maxV, zeroBased) => {
+          if (zeroBased) {
+            const hi = dcNiceMax(maxV);
+            return { lo: 0, hi, step: hi / 4 };
+          }
+          let lo = minV;
+          let hi = maxV;
+          if (hi === lo) {
+            const pad = Math.abs(hi) > 0 ? Math.abs(hi) * 0.1 : 1;
+            lo -= pad; hi += pad;
+          }
+          const rawStep = (hi - lo) / 4;
+          const exp = Math.pow(10, Math.floor(Math.log10(rawStep)));
+          const f = rawStep / exp;
+          const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * exp;
+          lo = Math.floor(lo / step) * step;
+          hi = Math.ceil(hi / step) * step;
+          if (hi === lo) hi = lo + step * 4;
+          return { lo, hi, step };
+        };
+
         const dcRender = (ctx, W, opt) => {
           const ex = !!opt.exportMode;
           const th = opt.theme;
+          const mode = opt.mode || 'split';
           const mL = ex ? 40 : 16;
           const x0 = ex ? 86 : 58;
           const x1 = W - (ex ? 32 : 16);
@@ -9733,7 +9778,7 @@
           const shopsAll = opt.shops || [];
           const metrics = (opt.metrics || []).filter((k) => dcMetricDefs.some((m) => m.key === k));
           const selected = shopsAll.filter((s) => opt.selectedShopIds.includes(s.shop_id));
-          const layout = { height: 0, panels: [], days, shops: shopsAll, selected: opt.selectedShopIds, W };
+          const layout = { height: 0, panels: [], days, shops: shopsAll, selected: opt.selectedShopIds, W, mode };
           ctx.textBaseline = 'middle';
           ctx.textAlign = 'left';
           let y = ex ? 34 : 26;
@@ -9745,7 +9790,7 @@
           ctx.font = dcFont(ex ? 13 : 12, 400);
           ctx.fillText(opt.rangeText || '', mL, y);
           y += ex ? 26 : 22;
-          // 图例（颜色 = 店铺，所有指标面板共用）
+          // 图例（颜色 = 店铺，所有面板共用）
           ctx.font = dcFont(ex ? 13 : 11.5, 500);
           let lx = mL;
           for (const s of selected) {
@@ -9772,50 +9817,77 @@
             layout.height = y + 104 + (ex ? 24 : 6);
             return layout;
           }
-          const panelH = ex ? 250 : 228;
           const n = days.length;
-          const xAt = (i) => (n === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * i / (n - 1));
-          for (const key of metrics) {
-            const oy = y + 8;
-            const py0 = oy + 36;
-            const py1 = oy + panelH - 26;
+          const cols = mode === 'split' ? (W >= (ex ? 1000 : 720) ? 2 : 1) : 1;
+          const gap = ex ? 20 : 14;
+          const colW = cols === 1 ? (x1 - x0) : ((x1 - x0) - gap * (cols - 1)) / cols;
+          const panelH = mode === 'split' ? (ex ? 214 : 192) : (ex ? 250 : 228);
+
+          const drawPanel = (key, group, oy, cx0, cw, titleText) => {
+            const yPadL = cw < 480 ? (ex ? 50 : 42) : (ex ? 62 : 52);
+            const px0 = cx0 + yPadL;
+            const px1 = cx0 + cw - (ex ? 10 : 8);
+            const py0 = oy + (ex ? 34 : 30);
+            const py1 = oy + panelH - (ex ? 26 : 24);
+            const xAt = (i) => (n === 1 ? (px0 + px1) / 2 : px0 + (px1 - px0) * i / (n - 1));
+            // 归一化：每店按区间均值 = 100 折算
+            const meanOf = {};
+            if (mode === 'norm') {
+              for (const s of group) {
+                let sum = 0, cnt = 0;
+                for (const d of days) {
+                  const raw = dcCellValue(s, d, key);
+                  if (raw !== null) { sum += raw; cnt++; }
+                }
+                meanOf[s.shop_id] = cnt ? sum / cnt : null;
+              }
+            }
+            const valOf = (s, raw) => {
+              if (mode !== 'norm') return raw;
+              const m = meanOf[s.shop_id];
+              return m ? raw / m * 100 : null;
+            };
             ctx.textAlign = 'left';
             ctx.fillStyle = th.title;
-            ctx.font = dcFont(ex ? 14.5 : 13, 600);
-            ctx.fillText(dcMetricLabel(key) + (dcMetricUnit(key) ? `（${dcMetricUnit(key)}）` : ''), x0, oy + 14);
-            let max = null;
-            for (const s of selected) {
+            ctx.font = dcFont(ex ? 13.5 : 12.5, 600);
+            ctx.fillText(titleText, cx0, oy + (ex ? 14 : 12));
+            let max = null, min = null;
+            for (const s of group) {
               for (const d of days) {
-                const v = dcCellValue(s, d, key);
-                if (v !== null && (max === null || v > max)) max = v;
+                const raw = dcCellValue(s, d, key);
+                if (raw === null) continue;
+                const v = valOf(s, raw);
+                if (v === null) continue;
+                if (max === null || v > max) max = v;
+                if (min === null || v < min) min = v;
               }
             }
             if (max === null) {
               ctx.fillStyle = th.sub;
               ctx.font = dcFont(ex ? 13 : 12, 400);
               ctx.textAlign = 'center';
-              ctx.fillText('暂无数据', (x0 + x1) / 2, (py0 + py1) / 2);
+              ctx.fillText('暂无数据', (px0 + px1) / 2, (py0 + py1) / 2);
               ctx.textAlign = 'left';
-              layout.panels.push({ metric: key, oy, panelH, x0, x1, py0, py1, n, empty: true });
-              y += panelH;
-              continue;
+              layout.panels.push({ metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1, py0, py1, n, empty: true, norm: false, means: {} });
+              return;
             }
-            const nice = dcNiceMax(max);
+            const axis = dcNiceAxis(min, max, mode !== 'norm');
             const ticks = 4;
             ctx.font = dcFont(ex ? 12 : 10.5, 400);
             for (let t = 0; t <= ticks; t++) {
-              const val = nice * t / ticks;
+              const val = axis.lo + axis.step * t;
               const yy = py1 - (py1 - py0) * t / ticks;
               if (t > 0) {
                 ctx.strokeStyle = th.grid;
                 ctx.lineWidth = 1;
-                ctx.beginPath(); ctx.moveTo(x0, Math.round(yy) + 0.5); ctx.lineTo(x1, Math.round(yy) + 0.5); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(px0, Math.round(yy) + 0.5); ctx.lineTo(px1, Math.round(yy) + 0.5); ctx.stroke();
               }
               ctx.fillStyle = th.axis;
               ctx.textAlign = 'right';
-              ctx.fillText(dcTickText(key, val, nice), x0 - 8, yy);
+              const lab = mode === 'norm' ? String(Math.round(val)) : dcTickText(key, val, axis.hi);
+              ctx.fillText(lab, px0 - 8, yy);
             }
-            const maxLabels = Math.max(2, Math.floor((x1 - x0) / (ex ? 66 : 52)));
+            const maxLabels = Math.max(2, Math.floor((px1 - px0) / (ex ? 66 : 52)));
             const step = Math.max(1, Math.ceil(n / maxLabels));
             ctx.fillStyle = th.axis;
             ctx.textAlign = 'center';
@@ -9828,9 +9900,9 @@
             }
             ctx.strokeStyle = th.grid;
             ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(x0, Math.round(py1) + 0.5); ctx.lineTo(x1, Math.round(py1) + 0.5); ctx.stroke();
-            const yAt = (v) => py1 - (py1 - py0) * (v / nice);
-            for (const s of selected) {
+            ctx.beginPath(); ctx.moveTo(px0, Math.round(py1) + 0.5); ctx.lineTo(px1, Math.round(py1) + 0.5); ctx.stroke();
+            const yAt = (v) => py1 - (py1 - py0) * (v - axis.lo) / (axis.hi - axis.lo);
+            for (const s of group) {
               const color = dcShopColorIn(shopsAll, s.shop_id);
               ctx.strokeStyle = color;
               ctx.lineWidth = ex ? 2.4 : 2;
@@ -9839,7 +9911,9 @@
               let open = false;
               ctx.beginPath();
               for (let i = 0; i < n; i++) {
-                const v = dcCellValue(s, days[i], key);
+                const raw = dcCellValue(s, days[i], key);
+                if (raw === null) { open = false; continue; }
+                const v = valOf(s, raw);
                 if (v === null) { open = false; continue; }
                 const px = xAt(i);
                 const py = yAt(v);
@@ -9849,7 +9923,9 @@
               if (n <= 35) {
                 ctx.fillStyle = color;
                 for (let i = 0; i < n; i++) {
-                  const v = dcCellValue(s, days[i], key);
+                  const raw = dcCellValue(s, days[i], key);
+                  if (raw === null) continue;
+                  const v = valOf(s, raw);
                   if (v === null) continue;
                   ctx.beginPath();
                   ctx.arc(xAt(i), yAt(v), n > 20 ? 1.8 : 2.3, 0, Math.PI * 2);
@@ -9857,8 +9933,35 @@
                 }
               }
             }
-            layout.panels.push({ metric: key, oy, panelH, x0, x1, py0, py1, n, empty: false });
-            y += panelH;
+            layout.panels.push({
+              metric: key, shopIds: group.map((s) => s.shop_id), oy, panelH, x0: px0, x1: px1,
+              py0, py1, n, empty: false, norm: mode === 'norm', means: meanOf,
+            });
+          };
+
+          if (mode === 'split') {
+            const rows = Math.ceil(selected.length / cols);
+            for (const key of metrics) {
+              for (let i = 0; i < selected.length; i++) {
+                const s = selected[i];
+                const r = Math.floor(i / cols);
+                const c = i % cols;
+                const oy = y + 8 + r * panelH;
+                const cx0 = x0 + c * (colW + gap);
+                drawPanel(key, [s], oy, cx0, colW,
+                  `${dcMetricLabel(key)}${dcMetricUnit(key) ? `（${dcMetricUnit(key)}）` : ''} · ${s.display_name || s.shop_id}`);
+              }
+              y += 8 + rows * panelH;
+            }
+          } else {
+            for (const key of metrics) {
+              const unit = dcMetricUnit(key);
+              const title = mode === 'norm'
+                ? `${dcMetricLabel(key)}（指数：各店均值 = 100）`
+                : `${dcMetricLabel(key)}${unit ? `（${unit}）` : ''}`;
+              drawPanel(key, selected, y + 8, x0, x1 - x0, title);
+              y += panelH;
+            }
           }
           if (ex && opt.footerText) {
             ctx.fillStyle = th.sub;
@@ -9898,6 +10001,7 @@
             title: '店铺日报趋势',
             rangeText: dcRangeText(false),
             exportMode: false,
+            mode: dcMode.value,
           };
           const layout = dcRender(probe, W, base);
           const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -9929,17 +10033,33 @@
           const i = Math.max(0, Math.min(n - 1, idx));
           const day = L.days[i];
           const rows = L.shops
-            .filter((s) => L.selected.includes(s.shop_id))
-            .map((s) => ({
-              name: s.display_name || s.shop_id,
-              color: dcShopColorIn(L.shops, s.shop_id),
-              raw: dcCellValue(s, day, hit.metric),
-              val: dcFmtVal(hit.metric, dcCellValue(s, day, hit.metric)),
-            }))
+            .filter((s) => hit.shopIds.includes(s.shop_id))
+            .map((s) => {
+              const raw = dcCellValue(s, day, hit.metric);
+              let val = dcFmtVal(hit.metric, raw);
+              let key = raw;
+              if (hit.norm && raw !== null) {
+                const m = hit.means ? hit.means[s.shop_id] : null;
+                if (m) {
+                  key = raw / m * 100;
+                  val = `${Math.round(key)}（${val}）`;
+                }
+              }
+              return {
+                name: s.display_name || s.shop_id,
+                color: dcShopColorIn(L.shops, s.shop_id),
+                raw: key,
+                val,
+              };
+            })
             .sort((a, b) => (b.raw === null ? -Infinity : b.raw) - (a.raw === null ? -Infinity : a.raw))
             .map((r) => ({ name: r.name, color: r.color, val: r.val }));
           const cx = Math.min(Math.max(x, 96), Math.max(96, L.W - 96));
-          dcTip.value = { x: cx, y: hit.oy + 44, day, label: dcMetricLabel(hit.metric), rows };
+          dcTip.value = {
+            x: cx, y: hit.oy + 44, day,
+            label: dcMetricLabel(hit.metric) + (hit.norm ? '（指数 · 括号内为原始值）' : ''),
+            rows,
+          };
         };
 
         const dcExport = () => {
@@ -9960,6 +10080,7 @@
               title: '店铺日报趋势',
               rangeText: dcRangeText(true),
               exportMode: true,
+              mode: dcMode.value,
               footerText: '口径：广告点击 / 广告花费来自赛狐店铺维度报表（SP + SB + SD 合计）；会话 / 浏览量来自亚马逊业务报告（通常 T+1 ~ T+4 到数，未到的天不连线）。',
             };
             const probe = document.createElement('canvas').getContext('2d');
@@ -10000,6 +10121,7 @@
         };
         watch(dcMetrics, () => { nextTick(dcPaint); });
         watch(dcShopIds, () => { nextTick(dcPaint); });
+        watch(dcMode, () => { dcTip.value = null; nextTick(dcPaint); });
 
         /* ============ Tab 切换 ============ */
 
@@ -12880,6 +13002,7 @@
           dcMetricDefs, dcMetrics, dcShopIds, dcStart, dcEnd, dcLoading, dcMsg, dcDays, dcShops,
           dcCanvasRef, dcTip, dcShopColor, dcToggleMetric, dcToggleShop, dcSelectAllShops, dcClearShops,
           dcQuick, dcLoad, dcExport, dcOnMove, dcTipHide, dailyMonthChange, dcCellValue,
+          dcMode, dcModeDefs, dcModeHint, dcSetMode, dcRender, dcNiceAxis,
           /* 财务核算 v2.17 */
           finPeriodType, finMonth, finPeriodKey, finPeriods, finRows, finTotal,
           finTaxFormula, finLoading, finMsg, finShopIds, finShopPanel, finExpanded,
