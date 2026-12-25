@@ -1,0 +1,275 @@
+/**
+ * v2.34 前端验收：店铺日报「趋势图」（勾指标 / 勾店铺 / 选时间 / 导出 PNG）。
+ *
+ * 用真实 Vue 3 运行时在 jsdom 里跑 static/index.html，只打桩 fetch：
+ *   1. 切到店铺日报页自动初始化趋势图：默认时间 = 当月 1 号 ~ 昨天，默认勾点击 + 会话
+ *   2. 默认店铺 = 点击最高的 6 家；店铺按展示名 A→Z 排序、颜色固定跟随店铺
+ *   3. 指标勾选 / 店铺勾选 / 全选 / 清空 都会改状态且指标面板按固定顺序排
+ *   4. 时间快捷按钮（近 7 天 / 近 14 天 / 近 30 天 / 当前月份）与跨月取数
+ *   5. 业务报告未到的天（pending）按缺数处理，不画成 0
+ *   6. 导出按钮：无 canvas 环境给友好提示，不抛错；页面结构（画布 / 日期 / 按钮）齐全
+ *
+ * 运行：node tests/test_31_daily_chart_ui.js
+ */
+const fs = require('fs');
+const path = require('path');
+
+const BASE = path.dirname(__dirname);
+const HTML_PATH = path.join(BASE, 'static', 'index.html');
+const VUE_PATH = path.join(BASE, 'tests', '_vendor', 'vue.global.prod.js');
+
+let OK = 0, FAIL = 0;
+const check = (name, cond, detail = '') => {
+  if (cond) { OK++; console.log(`  [PASS] ${name} ${detail}`); }
+  else { FAIL++; console.log(`  [FAIL] ${name} ${detail}`); }
+};
+
+let JSDOM;
+try {
+  ({ JSDOM } = require('jsdom'));
+} catch (e) {
+  console.error('需要 jsdom：在受管 node 工作区执行 npm install jsdom');
+  process.exit(2);
+}
+
+const calls = [];
+function json(obj, ok = true) {
+  return { ok, status: ok ? 200 : 500, json: async () => obj };
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoOf = (dt) => `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+const today = new Date();
+const TODAY = isoOf(today);
+const YESTERDAY = isoOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
+const THIS_MONTH = TODAY.slice(0, 7);
+
+const SHOPS = [
+  { shop_id: 's1', shop_name: '测试店一' },
+  { shop_id: 's2', shop_name: '测试店二' },
+  { shop_id: 's3', shop_name: '测试店三' },
+  { shop_id: 's4', shop_name: '测试店四' },
+  { shop_id: 's5', shop_name: '测试店五' },
+  { shop_id: 's6', shop_name: '测试店六' },
+  { shop_id: 's7', shop_name: '测试店七' },
+  { shop_id: 's8', shop_name: '测试店八' },
+];
+
+// 每个月的表格：1~24 号有数据；s1 在 23 号是「业务报告未到」（pending）
+function monthTable(month) {
+  const [y, mo] = month.split('-').map(Number);
+  const last = new Date(y, mo, 0).getDate();
+  const days = [];
+  for (let d = 1; d <= last; d++) days.push(`${month}-${pad2(d)}`);
+  const maxDay = Math.min(24, last);
+  const shops = SHOPS.map((s, idx) => {
+    const i = idx + 1;   // 1..8，数字越大点击越高
+    const cells = {};
+    for (let d = 1; d <= maxDay; d++) {
+      const day = `${month}-${pad2(d)}`;
+      cells[day] = {
+        clicks: 10 * i + d, sessions: 100 * i + d, cost: i * 1.5, pv: 200 + i,
+        ratio: 0.9, cost_per_session: 1.2, pending: false,
+      };
+    }
+    if (s.shop_id === 's1' && maxDay >= 23) {
+      cells[`${month}-23`] = { clicks: 30, sessions: 0, cost: 2, pv: 0, ratio: null, cost_per_session: null, pending: true };
+    }
+    return { shop_id: s.shop_id, shop_name: s.shop_name, display_name: s.shop_name, cells };
+  });
+  return { ok: true, month, days, shops, summary: { shops: shops.length, days: days.length, cells: 1, pending_days: [], last_sync: '' } };
+}
+
+function makeFetch() {
+  return async (url, opts) => {
+    const u = String(url);
+    const method = ((opts && opts.method) || 'GET').toUpperCase();
+    calls.push({ url: u, method });
+    if (u === '/api/shops') return json({ shops: SHOPS });
+    if (u.startsWith('/api/shop-daily/table')) {
+      const m = /month=([\d-]+)/.exec(u);
+      return json(monthTable(m ? m[1] : THIS_MONTH));
+    }
+    if (u.includes('/portfolios')) return json({ ok: true, portfolios: [] });
+    return json({ detail: 'unhandled ' + u }, false);
+  };
+}
+
+const html = fs.readFileSync(HTML_PATH, 'utf8');
+const vueSrc = fs.readFileSync(VUE_PATH, 'utf8').replace(/<\/script/gi, '<\\/script');
+const HOOK = `<script>(function(){
+  var orig = Vue.createApp;
+  Vue.createApp = function(){
+    var app = orig.apply(this, arguments);
+    var om = app.mount;
+    app.mount = function(sel){ var vm = om.call(this, sel); window.__vm = vm; return vm; };
+    return app;
+  };
+})();</script>`;
+const patched = html
+  .replace(/<script src="https:\/\/cdn\.tailwindcss\.com"><\/script>/, '')
+  .replace(/<script src="https:\/\/unpkg\.com\/vue@3\/dist\/vue\.global\.prod\.js"><\/script>/,
+           () => `<script>${vueSrc}</script>${HOOK}`);
+if (patched.includes('unpkg.com/vue@3')) {
+  console.log('  [FAIL] Vue CDN 标签未被替换，测试环境构造失败');
+  process.exit(1);
+}
+
+const dom = new JSDOM(patched, {
+  runScripts: 'dangerously',
+  pretendToBeVisual: true,
+  url: 'http://127.0.0.1:8000/',
+  beforeParse(win) {
+    win.__noAutoAdSync = true;
+    win.fetch = makeFetch();
+    win.confirm = () => true;
+    win.URL.createObjectURL = () => 'blob:test';
+    win.URL.revokeObjectURL = () => {};
+    // jsdom 没装 canvas：getContext 一律返回 null，验证导出走友好提示而不是抛错
+    win.HTMLCanvasElement.prototype.getContext = () => null;
+  },
+});
+const { window } = dom;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const q = (sel) => window.document.querySelector(sel);
+const qa = (sel) => [...window.document.querySelectorAll(sel)];
+
+(async () => {
+  console.log('='.repeat(78));
+  console.log('v2.34 前端验收：店铺日报「趋势图」（勾指标 / 勾店铺 / 选时间 / 导出 PNG）');
+  console.log('='.repeat(78));
+  const vm = window.__vm;
+  if (!vm) { console.log('  [FAIL] 未能获取 Vue 组件实例'); process.exit(1); }
+  await sleep(150);
+
+  console.log('\n[1] 结构：卡片 / 6 个指标 / 日期 / 店铺 / 导出按钮');
+  const sec = q('#daily-chart');
+  check('店铺日报页下方有趋势图卡片', !!sec);
+  const secText = sec ? sec.textContent : '';
+  check('6 个指标可勾选',
+        ['广告点击', '会话', '广告花费', '浏览量', '点击÷会话', '花费÷会话'].every(t => secText.includes(t))
+        && qa('#daily-chart input[type=checkbox][value]').length === 6,
+        String(qa('#daily-chart input[type=checkbox][value]').length));
+  check('有开始 / 结束日期输入', !!q('#dc-start') && !!q('#dc-end')
+        && q('#dc-start').getAttribute('type') === 'date' && q('#dc-end').getAttribute('type') === 'date');
+  check('有 4 个时间快捷按钮', ['近 7 天', '近 14 天', '近 30 天', '当前月份'].every(t => secText.includes(t)));
+  check('有「导出 PNG 图片」按钮', !!q('#daily-chart-export') && secText.includes('导出 PNG 图片'));
+  check('有画布', !!q('#daily-chart-canvas'));
+
+  console.log('\n[2] 切到店铺日报 → 自动初始化趋势图');
+  calls.length = 0;
+  await vm.switchTab('daily');
+  await sleep(250);
+  check('切页后拉取当月日报表', calls.some(c => c.url.startsWith('/api/shop-daily/table') && c.url.includes('month=' + THIS_MONTH)),
+        JSON.stringify(calls.map(c => c.url).slice(0, 4)));
+  check('默认时间 = 当月 1 号 ~ 昨天（当天数据没同步完整不画）',
+        vm.dcStart === `${THIS_MONTH}-01` && vm.dcEnd === YESTERDAY, `${vm.dcStart} ~ ${vm.dcEnd}`);
+  check('默认勾选「广告点击 + 会话」', JSON.stringify(vm.dcMetrics) === JSON.stringify(['clicks', 'sessions']), JSON.stringify(vm.dcMetrics));
+  check('加载到 8 家店铺（展示名齐全）', vm.dcShops.length === 8
+        && SHOPS.every(x => vm.dcShops.some(s => s.shop_id === x.shop_id && s.display_name === x.shop_name)));
+  check('默认勾选点击最高的 6 家（s3~s8，不选最低的 s1/s2）',
+        vm.dcShopIds.length === 6 && !vm.dcShopIds.includes('s1') && !vm.dcShopIds.includes('s2')
+        && vm.dcShopIds.includes('s8'), JSON.stringify(vm.dcShopIds));
+  check('日期裁剪掉首尾没数据的天', vm.dcDays.length >= 1 && vm.dcDays[vm.dcDays.length - 1] <= YESTERDAY,
+        `${vm.dcDays[0]} ~ ${vm.dcDays[vm.dcDays.length - 1]}（${vm.dcDays.length} 天）`);
+  check('店铺颜色固定跟随店铺（s1 与 s2 颜色不同）', vm.dcShopColor('s1') !== vm.dcShopColor('s2')
+        && vm.dcShopColor('s1').startsWith('#'), vm.dcShopColor('s1') + ' / ' + vm.dcShopColor('s2'));
+  const s1 = vm.dcShops.find(s => s.shop_id === 's1');
+  check('业务报告未到（pending）的会话按缺数处理，不画成 0',
+        vm.dcCellValue(s1, `${THIS_MONTH}-23`, 'sessions') === null
+        && vm.dcCellValue(s1, `${THIS_MONTH}-23`, 'clicks') === 30,
+        String(vm.dcCellValue(s1, `${THIS_MONTH}-23`, 'sessions')));
+
+  console.log('\n[3] 指标勾选 / 店铺勾选');
+  vm.dcToggleMetric('cost');
+  await sleep(60);
+  check('勾上「广告花费」→ 面板按定义顺序排（点击 / 会话 / 花费）',
+        JSON.stringify(vm.dcMetrics) === JSON.stringify(['clicks', 'sessions', 'cost']), JSON.stringify(vm.dcMetrics));
+  vm.dcToggleMetric('clicks');
+  await sleep(60);
+  check('取消「广告点击」', JSON.stringify(vm.dcMetrics) === JSON.stringify(['sessions', 'cost']), JSON.stringify(vm.dcMetrics));
+  vm.dcToggleMetric('clicks');
+  await sleep(60);
+  vm.dcToggleShop('s8');
+  await sleep(60);
+  check('取消 1 家店铺 → 剩 5 家', vm.dcShopIds.length === 5 && !vm.dcShopIds.includes('s8'));
+  vm.dcSelectAllShops();
+  await sleep(60);
+  check('全选 → 8 家', vm.dcShopIds.length === 8);
+  vm.dcClearShops();
+  await sleep(60);
+  check('清空 → 0 家', vm.dcShopIds.length === 0);
+  vm.dcToggleShop('s1');
+  await sleep(60);
+  check('再勾 1 家 → 1 家', JSON.stringify(vm.dcShopIds) === JSON.stringify(['s1']));
+  // 点页面上的店铺勾选框（真实 DOM 事件）
+  const shopBoxes = qa('#daily-chart input[type=checkbox]').filter(el => !el.getAttribute('value'));
+  check('页面渲染了 8 个店铺勾选框', shopBoxes.length === 8, String(shopBoxes.length));
+  shopBoxes[1].checked = true;
+  shopBoxes[1].dispatchEvent(new window.Event('change'));
+  await sleep(60);
+  check('在页面上勾店铺生效', vm.dcShopIds.length === 2 && vm.dcShopIds.includes('s2'), JSON.stringify(vm.dcShopIds));
+  // 点页面上的指标勾选框
+  const metricBoxes = qa('#daily-chart input[type=checkbox][value]');
+  metricBoxes[3].checked = true;   // 浏览量
+  metricBoxes[3].dispatchEvent(new window.Event('change'));
+  await sleep(60);
+  check('在页面上勾指标生效', vm.dcMetrics.includes('pv'), JSON.stringify(vm.dcMetrics));
+
+  console.log('\n[4] 时间切换（近 7 天 / 当前月份 / 跨月）');
+  calls.length = 0;
+  await vm.dcQuick(7);
+  await sleep(120);
+  const d7 = (n) => isoOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() - n));
+  check('近 7 天 = 7 天前 ~ 昨天', vm.dcStart === d7(7) && vm.dcEnd === d7(1), `${vm.dcStart} ~ ${vm.dcEnd}`);
+  check('已拉过的月份走本地缓存，不重复打接口',
+        calls.filter(c => c.url.startsWith('/api/shop-daily/table')).length === 0,
+        JSON.stringify(calls.map(c => c.url)));
+  await vm.dcQuick(0);
+  await sleep(120);
+  check('「当前月份」回到 1 号 ~ 昨天', vm.dcStart === `${THIS_MONTH}-01` && vm.dcEnd === YESTERDAY,
+        `${vm.dcStart} ~ ${vm.dcEnd}`);
+  // 跨月范围：上个月 20 号 ~ 本月 3 号
+  const prev = new Date(today.getFullYear(), today.getMonth() - 1, 20);
+  const prevMonth = isoOf(prev).slice(0, 7);
+  vm.dcStart = isoOf(prev);
+  vm.dcEnd = `${THIS_MONTH}-03`;
+  calls.length = 0;
+  await vm.dcLoad();
+  await sleep(150);
+  const monthCalls = calls.filter(c => c.url.startsWith('/api/shop-daily/table')).map(c => c.url);
+  check('跨月范围补拉没缓存的那个月，已缓存的月份不重复拉',
+        monthCalls.some(u => u.includes(prevMonth)) && !monthCalls.some(u => u.includes(THIS_MONTH)),
+        JSON.stringify(monthCalls));
+  check('跨月后日期连续、数据合并', vm.dcDays.includes(isoOf(prev)) && vm.dcDays.includes(`${THIS_MONTH}-03`)
+        && vm.dcShops.length === 8, `${vm.dcDays[0]} ~ ${vm.dcDays[vm.dcDays.length - 1]}`);
+
+  console.log('\n[5] 导出 PNG（无 canvas 环境友好提示，不抛错）');
+  vm.toast = '';
+  vm.dcExport();
+  await sleep(60);
+  check('无 canvas 环境给提示不抛错', String(vm.toast).includes('不支持'), String(vm.toast));
+  vm.dcClearShops();
+  await sleep(60);
+  vm.toast = '';
+  vm.dcExport();
+  await sleep(60);
+  check('没勾店铺时提示先勾选', String(vm.toast).includes('先勾选'), String(vm.toast));
+  vm.dcSelectAllShops();
+  await sleep(60);
+
+  console.log('\n[6] 只读红线');
+  const tbJs = html.slice(html.indexOf('/* ============ v2.34 店铺日报趋势图'), html.indexOf('/* ============ Tab 切换 ============ */'));
+  check('趋势图代码只读：不含写广告 / 同步接口',
+        !tbJs.includes('/api/shop-daily/sync') && !tbJs.includes('/api/ad-copy') && !tbJs.includes('/api/ads/')
+        && !tbJs.includes('/api/auto/') && !tbJs.includes('/api/manual/'));
+  check('趋势图只拉只读表格接口', tbJs.includes('/api/shop-daily/table'));
+
+  console.log('\n' + '='.repeat(78));
+  console.log(`结果：PASS ${OK}  FAIL ${FAIL}`);
+  console.log('='.repeat(78));
+  process.exit(FAIL ? 1 : 0);
+})().catch((e) => {
+  console.error('测试异常：', e);
+  process.exit(1);
+});
